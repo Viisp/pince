@@ -20,7 +20,7 @@ Tout reste sur ton PC, dans une base de données locale (SQLite). Rien n'est env
 
 Un clic sur l'icône près de l'horloge ouvre le panneau (il copie, sans coller), un double-clic ouvre la fenêtre complète : aperçu, textes épinglés écrits à la main, réglages.
 
-`Shift + V` seul empêche d'écrire un V majuscule au clavier tant que Pince tourne (le panneau ouvert laisse passer la touche pour la recherche). Une autre combinaison se choisit dans les réglages.
+Avec `Shift + V`, un V majuscule tapé avec la touche Shift ne s'écrit plus tant que Pince tourne ; avec Verr. Maj il s'écrit normalement, et le panneau ouvert laisse passer la touche pour la recherche. Une autre combinaison se choisit dans les réglages.
 
 ## Confidentialité
 

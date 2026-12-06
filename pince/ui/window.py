@@ -282,8 +282,8 @@ class SettingsPage(QWidget):
         self.change = button("Modifier", "secondary", "keyboard")
         self.change.clicked.connect(self.start_capture)
         cl.addWidget(self.change)
-        card.add_row(Row("Raccourci", "Ouvre le panneau depuis n'importe quelle application. Avec Shift + V seul, un V majuscule "
-                         "ne s'écrit plus au clavier : choisis une autre combinaison si ça te gêne.", cell))
+        card.add_row(Row("Raccourci", "Ouvre le panneau depuis n'importe quelle application. Avec Shift + V, un V majuscule tapé "
+                         "avec Shift ne s'écrit plus (avec Verr. Maj, il s'écrit normalement).", cell))
 
         self.paused = Toggle(cfg["capture_paused"])
         self.paused.toggled.connect(lambda v: cfg.set("capture_paused", v))
