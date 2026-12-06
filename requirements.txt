@@ -1,0 +1,6 @@
+PySide6-Essentials
+keyboard
+# développement : icône (assets/build_icon.py) et installateur
+pillow
+numpy
+pyinstaller
