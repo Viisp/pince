@@ -11,7 +11,7 @@ AppId={{6E2A9B14-3C7D-4F85-A1B0-7D5E8C29F403}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher=Viisp
-DefaultDirName={autopf}\{#AppName}
+DefaultDirName={code:DefaultDir}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
@@ -52,6 +52,15 @@ Filename: "{app}\{#AppExe}"; Description: "Lancer Pince maintenant"; Flags: nowa
 Filename: "{app}\{#AppExe}"; Parameters: "{param:relaunch|}"; Flags: nowait; Check: IsUpdate
 
 [Code]
+// installer sur D (D:\Apps\<app>) quand ce disque existe, pour ne pas remplir C
+function DefaultDir(Param: String): String;
+begin
+  if DirExists('D:\') then
+    Result := 'D:\Apps\{#AppName}'
+  else
+    Result := ExpandConstant('{autopf}\{#AppName}');
+end;
+
 // /update=1 : installation lancée par l'app elle-même (mise à jour automatique)
 function IsUpdate: Boolean;
 begin
