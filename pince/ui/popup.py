@@ -97,8 +97,8 @@ class Popup(QWidget):
     def show_popup(self, prev_hwnd=0, near_cursor=False):
         self.prev_hwnd = prev_hwnd
         self.can_paste = bool(prev_hwnd)
-        self.hint.setText("↵ Coller   Shift+↵ Sans mise en forme   Ctrl+P Épingler   Suppr Effacer" if self.can_paste
-                          else "↵ Copier   Ctrl+P Épingler   Suppr Effacer")
+        self.hint.setText("Clic Copier   ↵ Coller   Shift+↵ Sans mise en forme   Ctrl+P Épingler" if self.can_paste
+                          else "Clic ou ↵ Copier   Ctrl+P Épingler   Suppr Effacer")
         self.search.blockSignals(True)
         self.search.clear()
         self.search.blockSignals(False)
@@ -135,10 +135,9 @@ class Popup(QWidget):
         self.changed.emit()
 
     def _click_copy(self, index):
-        """Ouvert depuis l'icône (rien où coller) : un clic copie l'élément, le dit, puis ferme le panneau.
-        Ouvert avec le raccourci, un clic choisit seulement (double-clic ou Entrée pour coller)."""
+        """Un clic copie l'élément, affiche « Copié », puis ferme le panneau (Entrée ou double-clic : coller)."""
         item = index.data(Qt.UserRole)
-        if self.can_paste or not item:
+        if not item:
             return
         clipops.put_on_clipboard(item)
         self.store.touch(item["id"])

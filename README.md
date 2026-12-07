@@ -43,7 +43,7 @@ python -m venv .venv
 
 ### Installateur (sans Python)
 
-`pwsh -File packaging\build.ps1` fabrique `installer\Pince-Setup-1.1.0.exe` (PyInstaller puis Inno Setup). Windows affiche « Windows a protégé votre ordinateur » pour un programme non signé : « Informations complémentaires » puis « Exécuter quand même ».
+`pwsh -File packaging\build.ps1` fabrique `installer\Pince-Setup-1.1.1.exe` (PyInstaller puis Inno Setup). Windows affiche « Windows a protégé votre ordinateur » pour un programme non signé : « Informations complémentaires » puis « Exécuter quand même ».
 
 ## Tests
 

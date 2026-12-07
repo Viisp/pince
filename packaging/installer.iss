@@ -2,7 +2,7 @@
 ; Compiler :  ISCC.exe packaging\installer.iss   (après PyInstaller)
 
 #define AppName "Pince"
-#define AppVersion "1.1.0"
+#define AppVersion "1.1.1"
 #define AppExe "Pince.exe"
 #define AppId "Viisp.Pince"
 
