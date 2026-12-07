@@ -5,7 +5,7 @@ import sys
 from PySide6.QtGui import QAction, QFont, QIcon
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from . import winutil
+from . import autoupdate, winutil
 from .app_shell import single_instance
 from .config import ASSETS, DATA_DIR, Config
 from .hotkey import GlobalHotkey, HotkeyCapture, hotkey_text
@@ -14,6 +14,7 @@ from .store import Store
 from .ui.popup import Popup
 from .ui.theme import QSS
 from .ui.window import MainWindow
+from .version import VERSION
 
 APP_ID = "Viisp.Pince"
 SERVER_NAME = "Pince-single-instance"
@@ -127,6 +128,13 @@ def run():
                              QSystemTrayIcon.Information, 6000)
 
     win.hidden_to_tray.connect(on_hidden_to_tray)
+
+    # mise à jour de Pince : jamais pendant que le panneau est ouvert
+    upd = autoupdate.Updater(
+        "Pince", "pince", VERSION, auto=lambda: cfg["auto_update"], quit_app=quit_app, data_dir=DATA_DIR,
+        busy=popup.isVisible, relaunch_args=lambda: "" if win.isVisible() else "--hidden",
+        parent_window=lambda: win if win.isVisible() else None)
+    upd.start()
 
     if "--hidden" not in sys.argv:
         show_window()

@@ -24,6 +24,7 @@ DEFAULTS = {
     "capture_paused": False,
     "autostart": False,
     "tray_hint_shown": False,
+    "auto_update": False,        # mise à jour de Pince : False = demander « Mettre à jour ? », True = toute seule
 }
 
 

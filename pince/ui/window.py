@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (QButtonGroup, QDialog, QFrame, QHBoxLayout, QLabe
 from .. import clipops, winutil
 from ..config import ASSETS
 from ..hotkey import hotkey_text, key_labels
+from ..version import VERSION
 from . import icons
 from .itemlist import ItemList, meta_of, title_of
 from .popup import FILTERS
@@ -337,6 +338,11 @@ class SettingsPage(QWidget):
         self.auto = Toggle(winutil.autostart_enabled())
         self.auto.toggled.connect(self._on_autostart)
         card.add_row(Row("Lancer au démarrage de Windows", "Pince démarre réduite près de l'horloge", self.auto))
+
+        upd = Toggle(cfg["auto_update"])
+        upd.toggled.connect(lambda v: cfg.set("auto_update", v))
+        card.add_row(Row("Mettre à jour automatiquement",
+                         f"Activé : s'installe toute seule. Désactivé : Pince demande d'abord. Version {VERSION}", upd))
 
         self.purge = button("Effacer l'historique", "danger", "trash", C.accent)
         self.purge.clicked.connect(self._on_purge)
