@@ -34,6 +34,11 @@ def key_labels(combo):
     return [KEY_LABELS.get(k, k.upper() if len(k) <= 3 else k.capitalize()) for k in combo.split("+")]
 
 
+def hotkey_text(combo):
+    """« shift+v » -> « Shift + V »."""
+    return " + ".join(key_labels(combo))
+
+
 def parse(combo):
     """« ctrl+shift+v » -> (modificateurs, code de touche), ou None si la combinaison n'est pas utilisable."""
     mods, vk = 0, None

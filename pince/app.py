@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 from . import winutil
 from .app_shell import single_instance
 from .config import ASSETS, DATA_DIR, Config
-from .hotkey import GlobalHotkey, HotkeyCapture
+from .hotkey import GlobalHotkey, HotkeyCapture, hotkey_text
 from .monitor import ClipboardMonitor
 from .store import Store
 from .ui.popup import Popup
@@ -111,6 +111,13 @@ def run():
 
     tray.activated.connect(on_tray)
     tray.show()
+
+    # raccourci choisi pris par une autre application : on le dit au lieu de changer de touche en silence
+    if hotkey.combo != cfg["hotkey"]:
+        wanted = hotkey_text(cfg["hotkey"])
+        msg = (f"{wanted} est déjà pris par une autre application. Pince utilise {hotkey_text(hotkey.combo)} à la place."
+               if hotkey.combo else f"{wanted} est déjà pris par une autre application. Choisis un autre raccourci dans Pince.")
+        tray.showMessage("Raccourci de Pince", msg, QSystemTrayIcon.Warning, 8000)
 
     def on_hidden_to_tray():
         if not cfg["tray_hint_shown"]:
