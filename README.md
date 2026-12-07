@@ -18,7 +18,7 @@ Tout reste sur ton PC, dans une base de données locale (SQLite). Rien n'est env
 | `Ctrl + 1` … `9` | Coller directement l'un des neuf premiers |
 | `Échap` | Fermer |
 
-Un clic sur l'icône près de l'horloge ouvre le panneau (il copie, sans coller), un double-clic ouvre la fenêtre complète : aperçu, textes épinglés écrits à la main, réglages.
+Un clic sur l'icône près de l'horloge ouvre le panneau (il copie, sans coller : un clic sur un élément le copie et affiche « Copié »), un double-clic ouvre la fenêtre complète : aperçu, textes épinglés écrits à la main, réglages. Dans la fenêtre aussi, un clic sur un élément le copie.
 
 Avec `Shift + V`, un V majuscule tapé avec la touche Shift ne s'écrit plus tant que Pince tourne ; avec Verr. Maj il s'écrit normalement, et le panneau ouvert laisse passer la touche pour la recherche. Une autre combinaison se choisit dans les réglages.
 

@@ -1,5 +1,5 @@
-"""Composants maison : carte, ligne de réglage, interrupteur, contrôle segmenté, touches, vumètre."""
-from PySide6.QtCore import Property, QEasingCurve, QPointF, QPropertyAnimation, QRectF, QSize, Qt, Signal
+"""Composants maison : carte, ligne de réglage, interrupteur, contrôle segmenté, touches, vumètre, toast."""
+from PySide6.QtCore import Property, QEasingCurve, QPointF, QPropertyAnimation, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QComboBox, QFrame, QHBoxLayout, QLabel,
                                QPushButton, QSizePolicy, QVBoxLayout, QWidget)
@@ -256,3 +256,70 @@ def button(text, kind="secondary", icon_name=None, icon_color=None):
         b.setIcon(icons.icon(icon_name, icon_color or C.t2))
         b.setIconSize(QSize(16, 16))
     return b
+
+
+class Toast(QWidget):
+    """Petite pastille « Copié » posée par-dessus un widget, qui s'efface d'elle-même."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.text = ""
+        self._check = icons.pixmap("check", C.accent, 14, stroke=2)
+        self._opacity = 0.0
+        self._fade = QPropertyAnimation(self, b"opacity", self)
+        self._fade.setEasingCurve(QEasingCurve.OutCubic)
+        self._fade.finished.connect(self._done)
+        self._timer = QTimer(self, singleShot=True)
+        self._timer.timeout.connect(lambda: self._animate(0.0, 220))
+        self.hide()
+
+    def _get_opacity(self):
+        return self._opacity
+
+    def _set_opacity(self, v):
+        self._opacity = v
+        self.update()
+
+    opacity = Property(float, _get_opacity, _set_opacity)
+
+    def _animate(self, end, ms):
+        self._fade.stop()
+        self._fade.setDuration(ms)
+        self._fade.setStartValue(self._opacity)
+        self._fade.setEndValue(end)
+        self._fade.start()
+
+    def _done(self):
+        if self._opacity <= 0.01:
+            self.hide()
+
+    def show_at(self, center, text="Copié", ms=900):
+        """Affiche la pastille centrée sur `center` (coordonnées du parent), gardée dans ses bords."""
+        self.text = text
+        f = self.font()
+        f.setPixelSize(12)
+        f.setWeight(QFont.Medium)
+        self.setFont(f)
+        w = QFontMetrics(f).horizontalAdvance(text) + 14 + 6 + 24
+        h = 28
+        par = self.parentWidget().rect()
+        x = min(max(center.x() - w // 2, 6), max(6, par.width() - w - 6))
+        y = min(max(center.y() - h // 2, 4), max(4, par.height() - h - 4))
+        self.setGeometry(x, y, w, h)
+        self.raise_()
+        self.show()
+        self._animate(1.0, 120)
+        self._timer.start(ms)
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setOpacity(self._opacity)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        p.setPen(QPen(QColor(C.line2), 1))
+        p.setBrush(QColor(C.raised))
+        p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
+        p.drawPixmap(12, (self.height() - 14) // 2, self._check)
+        p.setPen(QColor(C.t1))
+        p.drawText(QRectF(32, 0, self.width() - 32 - 12, self.height()), Qt.AlignVCenter | Qt.AlignLeft, self.text)

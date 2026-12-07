@@ -1,5 +1,5 @@
 """Le panneau qui s'ouvre avec le raccourci : on cherche, on choisit, on colle là où on était."""
-from PySide6.QtCore import QEvent, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QVBoxLayout, QWidget
 
@@ -7,7 +7,7 @@ from .. import clipops, winutil
 from . import icons
 from .itemlist import ItemList
 from .theme import C
-from .widgets import Segmented, button, label
+from .widgets import Segmented, Toast, button, label
 
 WIDTH, HEIGHT = 500, 610
 FILTERS = [("all", "Tout"), ("pinned", "Épinglés"), ("images", "Images"), ("links", "Liens")]
@@ -69,6 +69,8 @@ class Popup(QWidget):
         self.list = ItemList()
         self.list.chosen.connect(lambda item: self.paste(item))
         self.list.context.connect(self._context_menu)
+        self.list.clicked.connect(self._click_copy)
+        self.toast = Toast(self.list.viewport())
         lay.addWidget(self.list, 1)
 
         lay.addWidget(self._divider())
@@ -130,6 +132,19 @@ class Popup(QWidget):
         self.hide()
         if self.can_paste:
             clipops.paste_into(self.prev_hwnd)
+        self.changed.emit()
+
+    def _click_copy(self, index):
+        """Ouvert depuis l'icône (rien où coller) : un clic copie l'élément, le dit, puis ferme le panneau.
+        Ouvert avec le raccourci, un clic choisit seulement (double-clic ou Entrée pour coller)."""
+        item = index.data(Qt.UserRole)
+        if self.can_paste or not item:
+            return
+        clipops.put_on_clipboard(item)
+        self.store.touch(item["id"])
+        rect = self.list.visualRect(index)
+        self.toast.show_at(QPoint(rect.right() - (78 if item["pinned"] else 54), rect.center().y()))
+        QTimer.singleShot(650, self.hide)
         self.changed.emit()
 
     def toggle_pin(self, item=None):

@@ -1,7 +1,7 @@
 """Fenêtre complète : historique avec aperçu, textes épinglés, réglages."""
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QPoint, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (QButtonGroup, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
                                QPlainTextEdit, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
@@ -13,7 +13,7 @@ from . import icons
 from .itemlist import ItemList, meta_of, title_of
 from .popup import FILTERS
 from .theme import C
-from .widgets import Card, KeyCaps, Row, Segmented, Select, Toggle, button, label
+from .widgets import Card, KeyCaps, Row, Segmented, Select, Toast, Toggle, button, label
 
 
 def _divider():
@@ -159,10 +159,11 @@ class ClipboardPage(QWidget):
         ll.setContentsMargins(4, 6, 4, 6)
         self.list = ItemList()
         self.list.setMinimumWidth(330)
-        self.list.clicked.connect(lambda _=None: self._show())
+        self.list.clicked.connect(self._click_copy)   # un clic copie l'élément
         self.list.selectionModel().currentChanged.connect(lambda *_: self._show())
         self.list.chosen.connect(self.copy)
         ll.addWidget(self.list)
+        self.toast = Toast(self.list.viewport())
         body.addWidget(left, 6)
 
         right = QVBoxLayout()
@@ -211,15 +212,27 @@ class ClipboardPage(QWidget):
         self.edit_btn.setVisible(has and item["kind"] == "text" and item["pinned"])
         self.pin_btn.setText("Détacher" if has and item["pinned"] else "Épingler")
 
-    def copy(self, item=None):
+    def copy(self, item=None, reorder=True):
         item = item if isinstance(item, dict) else self.list.current_item()
         if item:
             clipops.put_on_clipboard(item)
             self.store.touch(item["id"])
             self.copy_btn.setText("Copié")
             QTimer.singleShot(1200, lambda: self.copy_btn.setText("Copier"))
-            self.reload()
+            if reorder:
+                self.reload()
             self.changed.emit()
+
+    def _click_copy(self, index):
+        """Clic sur une ligne : copie tout de suite, sans faire remonter la ligne sous la souris, et le dit."""
+        self._show()
+        item = index.data(Qt.UserRole)
+        if not item:
+            return
+        self.copy(item, reorder=False)
+        rect = self.list.visualRect(index)
+        right = rect.right() - (78 if item["pinned"] else 54)   # à droite de la ligne, sans cacher le titre
+        self.toast.show_at(QPoint(right, rect.center().y()))
 
     def toggle_pin(self):
         item = self.list.current_item()
