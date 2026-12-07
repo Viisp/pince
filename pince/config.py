@@ -32,9 +32,17 @@ class Config:
         self.path = Path(path) if path else DATA_DIR / "config.json"
         self.data = dict(DEFAULTS)
         try:
-            self.data.update(json.loads(self.path.read_text(encoding="utf-8")))
-        except Exception:
-            pass
+            saved = json.loads(self.path.read_text(encoding="utf-8"))
+        except OSError:
+            saved = {}
+        except ValueError:                    # fichier abîmé : mis de côté plutôt qu'écrasé en silence
+            saved = {}
+            try:
+                os.replace(self.path, self.path.with_suffix(".bad.json"))
+            except OSError:
+                pass
+        if isinstance(saved, dict):
+            self.data.update(saved)
 
     def __getitem__(self, key):
         return self.data[key]
@@ -44,8 +52,11 @@ class Config:
         self.save()
 
     def save(self):
+        # fichier à côté puis remplacement : une coupure en pleine écriture laisse l'ancien fichier intact
+        tmp = self.path.with_suffix(".tmp")
         try:
-            self.path.write_text(json.dumps(self.data, indent=2, ensure_ascii=False), encoding="utf-8")
+            tmp.write_text(json.dumps(self.data, indent=2, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, self.path)
         except OSError:
             pass
 
