@@ -50,13 +50,25 @@ class Config:
 
     def set(self, key, value):
         self.data[key] = value
-        self.save()
+        self.save(key)
 
-    def save(self):
+    def save(self, key=None):
+        """Écrit le réglage `key` sans écraser les autres : on relit d'abord le fichier, car une autre copie
+        de Pince (ancienne version encore ouverte pendant une mise à jour, test...) a pu le changer entre-temps.
+        Sans ça, cocher n'importe quel interrupteur remettait un raccourci choisi ailleurs à son ancienne valeur."""
+        data = dict(self.data)
+        if key is not None:
+            try:
+                on_disk = json.loads(self.path.read_text(encoding="utf-8"))
+                if isinstance(on_disk, dict):
+                    data = {**self.data, **on_disk, key: self.data[key]}
+                    self.data.update(data)
+            except (OSError, ValueError):
+                pass
         # fichier à côté puis remplacement : une coupure en pleine écriture laisse l'ancien fichier intact
         tmp = self.path.with_suffix(".tmp")
         try:
-            tmp.write_text(json.dumps(self.data, indent=2, ensure_ascii=False), encoding="utf-8")
+            tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, self.path)
         except OSError:
             pass
