@@ -68,7 +68,7 @@ def run():
     if not hotkey.set(cfg["hotkey"]):           # réglage illisible (ancienne capture abîmée) : Shift + Z
         cfg.set("hotkey", DEFAULTS["hotkey"])
         hotkey.set(cfg["hotkey"])
-    popup.visibility_changed.connect(hotkey.set_suspended)  # panneau ouvert : Shift + V écrit un V dans la recherche
+    # panneau ouvert : le raccourci le referme (voulu par Tom), au lieu d'écrire la lettre dans la recherche
     popup.open_window.connect(show_window)
 
     def refresh_all():
