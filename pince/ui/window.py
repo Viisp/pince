@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QButtonGroup, QDialog, QFrame, QHBoxLayout, QLabe
 
 from .. import clipops, winutil
 from ..config import ASSETS
-from ..hotkey import hotkey_text, key_labels
+from ..hotkey import key_labels
 from ..version import VERSION
 from . import icons
 from .itemlist import ItemList, meta_of, title_of
@@ -306,8 +306,8 @@ class SettingsPage(QWidget):
         self.warn.setMaximumWidth(360)
         self.warn.hide()
         hl.addWidget(self.warn)
-        card.add_row(Row("Raccourci", "Ouvre le panneau depuis n'importe quelle application. Avec Shift + V, un V majuscule tapé "
-                         "avec Shift ne s'écrit plus (avec Verr. Maj, il s'écrit normalement).", hk_box))
+        card.add_row(Row("Raccourci", "Ouvre le panneau depuis n'importe quelle application. Cette combinaison n'est plus "
+                         "envoyée aux autres applications. Échap pendant « Modifier » : on garde l'actuel.", hk_box))
         self._show_hotkey()
 
         self.paused = Toggle(cfg["capture_paused"])
@@ -358,21 +358,9 @@ class SettingsPage(QWidget):
         self.paused.set_checked(self.cfg["capture_paused"])
         self._show_hotkey()
 
-    def _show_hotkey(self, refused=""):
-        """Affiche la combinaison vraiment active, et prévient si ce n'est pas celle choisie."""
-        wanted, active = self.cfg["hotkey"], self.hotkey.combo
-        self.keys.set_keys(key_labels(active or wanted))
-        if refused:
-            text = f"{hotkey_text(refused)} est déjà prise par une autre application : le raccourci ne change pas."
-        elif not active:
-            text = f"{hotkey_text(wanted)} est déjà prise par une autre application, et aucun raccourci de secours n'est libre. " \
-                   "Choisis-en un autre avec « Modifier »."
-        elif active != wanted:
-            text = f"{hotkey_text(wanted)} est déjà prise par une autre application : Pince utilise {hotkey_text(active)} à la place."
-        else:
-            text = ""
-        self.warn.setText(text)
-        self.warn.setVisible(bool(text))
+    def _show_hotkey(self):
+        self.keys.set_keys(key_labels(self.cfg["hotkey"]))
+        self.warn.hide()
 
     def start_capture(self):
         self.change.setEnabled(False)
@@ -380,17 +368,13 @@ class SettingsPage(QWidget):
         self.capture.start()
 
     def on_captured(self, combo):
+        """La combinaison pressée devient le raccourci, toujours (même si une autre application l'utilise)."""
         self.change.setEnabled(True)
-        refused = ""
-        if combo:
-            previous = self.hotkey.combo
-            if self.hotkey.set(combo):
-                self.cfg.set("hotkey", combo)
-            else:
-                refused = combo
-                if previous:
-                    self.hotkey.set(previous)
-        self._show_hotkey(refused)
+        if combo and self.hotkey.set(combo):
+            self.cfg.set("hotkey", combo)
+        elif not self.hotkey.combo:
+            self.hotkey.set(self.cfg["hotkey"])
+        self._show_hotkey()
 
     def _on_size(self):
         self.cfg.set("max_items", self.size.currentData())
