@@ -76,7 +76,8 @@ class _Filter(QAbstractNativeEventFilter):
 
 # --- écoute ciblée de « Shift + lettre »
 WH_KEYBOARD_LL = 13
-WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_QUIT = 0x100, 0x101, 0x104, 0x105, 0x12
+WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_QUIT, WM_TIMER = 0x100, 0x101, 0x104, 0x105, 0x12, 0x113
+REARM_MS = 20_000   # Windows peut retirer l'écoute sans prévenir (PC lent, veille…) : on la reprend toutes les 20 s
 LLKHF_INJECTED = 0x10
 VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN = 0x10, 0x11, 0x12, 0x5B, 0x5C
 HOOKPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
@@ -95,6 +96,9 @@ user32.UnhookWindowsHookEx.argtypes = [ctypes.c_void_p]
 user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
 user32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT]
 user32.PostThreadMessageW.argtypes = [wintypes.DWORD, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+user32.SetTimer.argtypes = [wintypes.HWND, ctypes.c_size_t, wintypes.UINT, ctypes.c_void_p]
+user32.SetTimer.restype = ctypes.c_size_t
+user32.KillTimer.argtypes = [wintypes.HWND, ctypes.c_size_t]
 kernel32.GetCurrentThreadId.restype = wintypes.DWORD
 
 
@@ -132,9 +136,18 @@ class ShiftLetterHook:
         self._ready.set()
         if not hook:
             return
+        # Windows retire en silence une écoute clavier qui a tardé à répondre (aucun moyen de le savoir).
+        # On la réinstalle donc régulièrement : la nouvelle d'abord, puis on retire l'ancienne (aucun trou).
+        timer = user32.SetTimer(None, 0, REARM_MS, None)
         msg = wintypes.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-            pass
+            if msg.message == WM_TIMER:
+                fresh = user32.SetWindowsHookExW(WH_KEYBOARD_LL, self._proc, None, 0)
+                if fresh:
+                    user32.UnhookWindowsHookEx(hook)
+                    hook = fresh
+        if timer:
+            user32.KillTimer(None, timer)
         user32.UnhookWindowsHookEx(hook)
 
     def _on_key(self, n_code, w_param, l_param):
