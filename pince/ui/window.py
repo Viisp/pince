@@ -13,6 +13,7 @@ from ..version import VERSION
 from . import icons
 from .itemlist import ItemList, meta_of, title_of
 from .popup import FILTERS
+from .palette import install as install_palette
 from .theme import C
 from .widgets import Card, KeyCaps, Row, Segmented, Select, Toast, Toggle, button, label, make_folds, make_tabs
 
@@ -474,6 +475,7 @@ class MainWindow(QMainWindow):
         sl.addWidget(label("Historique stocké sur ce PC", "faint"))
         lay.addWidget(side)
         lay.addWidget(self.stack, 1)
+        install_palette(self)
 
     def refresh(self):
         if self.isVisible():
