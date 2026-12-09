@@ -359,7 +359,7 @@ class SettingsPage(QWidget):
                          f"Activé : s'installe toute seule. Désactivé : Pince demande d'abord. Version {VERSION}", upd))
         lay.addWidget(card)
         lay.addStretch()
-        make_tabs(lay, cfg, "settings")
+        make_tabs(lay, cfg, "settings", side=True)
         self._confirm = QTimer(self)
         self._confirm.setSingleShot(True)
         self._confirm.timeout.connect(lambda: self.purge.setText("Effacer l'historique"))
