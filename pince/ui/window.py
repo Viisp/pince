@@ -14,7 +14,7 @@ from . import icons
 from .itemlist import ItemList, meta_of, title_of
 from .popup import FILTERS
 from .theme import C
-from .widgets import Card, KeyCaps, Row, Segmented, Select, Toast, Toggle, button, label
+from .widgets import Card, KeyCaps, Row, Segmented, Select, Toast, Toggle, button, label, make_folds
 
 
 def _divider():
@@ -286,6 +286,7 @@ class SettingsPage(QWidget):
         lay.addWidget(label("Tout reste sur ce PC, dans une base de données locale. Rien n'est envoyé.", "muted"))
         lay.addSpacing(8)
 
+        lay.addWidget(label("Raccourci", "h2"))
         card = Card()
         cell = QWidget()
         cl = QHBoxLayout(cell)
@@ -309,7 +310,11 @@ class SettingsPage(QWidget):
         card.add_row(Row("Raccourci", "Ouvre le panneau depuis n'importe quelle application. Cette combinaison n'est plus "
                          "envoyée aux autres applications. Échap pendant « Modifier » : on garde l'actuel.", hk_box))
         self._show_hotkey()
+        lay.addWidget(card)
+        lay.addSpacing(8)
 
+        lay.addWidget(label("Historique", "h2"))
+        card = Card()
         self.paused = Toggle(cfg["capture_paused"])
         self.paused.toggled.connect(lambda v: cfg.set("capture_paused", v))
         card.add_row(Row("Suspendre la capture", "Plus rien n'est ajouté à l'historique tant que c'est activé", self.paused))
@@ -335,6 +340,14 @@ class SettingsPage(QWidget):
         self.size.currentIndexChanged.connect(self._on_size)
         card.add_row(Row("Taille de l'historique", "Les éléments épinglés ne comptent pas et ne sont jamais effacés", self.size))
 
+        self.purge = button("Effacer l'historique", "danger", "trash", C.accent)
+        self.purge.clicked.connect(self._on_purge)
+        card.add_row(Row("Effacer l'historique", "Supprime tout sauf les éléments épinglés", self.purge))
+        lay.addWidget(card)
+        lay.addSpacing(8)
+
+        lay.addWidget(label("Windows", "h2"))
+        card = Card()
         self.auto = Toggle(winutil.autostart_enabled())
         self.auto.toggled.connect(self._on_autostart)
         card.add_row(Row("Lancer au démarrage de Windows", "Pince démarre réduite près de l'horloge", self.auto))
@@ -343,12 +356,9 @@ class SettingsPage(QWidget):
         upd.toggled.connect(lambda v: cfg.set("auto_update", v))
         card.add_row(Row("Mettre à jour automatiquement",
                          f"Activé : s'installe toute seule. Désactivé : Pince demande d'abord. Version {VERSION}", upd))
-
-        self.purge = button("Effacer l'historique", "danger", "trash", C.accent)
-        self.purge.clicked.connect(self._on_purge)
-        card.add_row(Row("Effacer l'historique", "Supprime tout sauf les éléments épinglés", self.purge))
         lay.addWidget(card)
         lay.addStretch()
+        make_folds(lay, cfg, ("Raccourci",))
         self._confirm = QTimer(self)
         self._confirm.setSingleShot(True)
         self._confirm.timeout.connect(lambda: self.purge.setText("Effacer l'historique"))

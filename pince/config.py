@@ -15,6 +15,7 @@ IMAGES_DIR.mkdir(parents=True, exist_ok=True)
 DEFAULT_EXCLUDED = "keepass\nbitwarden\n1password\nlastpass\ndashlane\nnordpass\nenpass\nkeeper\nroboform\nproton pass"
 
 DEFAULTS = {
+    "folds": {},                # sections des réglages ouvertes / fermées
     "hotkey": "shift+z",         # choisi par Tom
     "max_items": 500,            # éléments gardés (les épinglés ne comptent pas)
     "keep_images": True,
