@@ -116,18 +116,18 @@ class ItemDelegate(QStyledItemDelegate):
         if option.state & QStyle.State_Selected:
             p.setPen(QPen(QColor(C.line2), 1))
             p.setBrush(QColor(C.raised))
-            p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 8, 8)
+            p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 4, 4)
         elif option.state & QStyle.State_MouseOver:
             p.setPen(Qt.NoPen)
             p.setBrush(QColor("#1f1f1f"))
-            p.drawRoundedRect(r, 8, 8)
+            p.drawRoundedRect(r, 4, 4)
 
         # pastille de gauche : miniature de l'image, ou icône du type
         box = QRectF(r.left() + 10, r.center().y() - 18, 36, 36)
         thumb = self._thumb(item["image_path"]) if item["kind"] == "image" else None
         if thumb is not None:
             clip = QPainterPath()
-            clip.addRoundedRect(box, 6, 6)
+            clip.addRoundedRect(box, 3, 3)
             p.setClipPath(clip)
             sx, sy = (thumb.width() - 72) / 2, (thumb.height() - 72) / 2
             p.drawPixmap(box.toRect(), thumb.copy(int(sx), int(sy), 72, 72))
@@ -135,7 +135,7 @@ class ItemDelegate(QStyledItemDelegate):
         else:
             p.setPen(QPen(QColor(C.line), 1))
             p.setBrush(QColor("#1b1b1b"))
-            p.drawRoundedRect(box, 6, 6)
+            p.drawRoundedRect(box, 3, 3)
             pm = self._icon(icon_name(item), C.t2)
             p.drawPixmap(int(box.center().x() - 8), int(box.center().y() - 8), pm)
 

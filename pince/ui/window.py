@@ -85,7 +85,7 @@ class Preview(QWidget):
         self.text.setReadOnly(True)
         self.image = QLabel()
         self.image.setAlignment(Qt.AlignCenter)
-        self.image.setStyleSheet(f"background: {C.bg}; border: 1px solid {C.line2}; border-radius: 8px;")
+        self.image.setStyleSheet(f"background: {C.bg}; border: 1px solid {C.line2}; border-radius: 4px;")
         self.stack.addWidget(self.text)
         self.stack.addWidget(self.image)
         lay.addWidget(self.stack, 1)
