@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from . import autoupdate, winutil
 from .app_shell import single_instance
-from .config import ASSETS, DATA_DIR, Config
+from .config import ASSETS, DATA_DIR, DEFAULTS, Config
 from .hotkey import GlobalHotkey, HotkeyCapture, hotkey_text
 from .monitor import ClipboardMonitor
 from .store import Store
@@ -62,9 +62,13 @@ def run():
         popup.show_popup(hwnd, near_cursor=near_cursor)
 
     hotkey.triggered.connect(lambda: popup.hide() if popup.isVisible() else open_popup())
-    if not hotkey.set(cfg["hotkey"]) and not hotkey.set("alt+shift+v"):
-        hotkey.set("ctrl+alt+v")  # la combinaison choisie est prise par une autre application
-    popup.visibility_changed.connect(hotkey.set_suspended)  # panneau ouvert : Shift + V écrit un V dans la recherche
+    if not cfg["hotkey_reset"]:                 # une fois : Shift + Z, le choix de Tom (l'ancienne capture a pu l'abîmer)
+        cfg.set("hotkey_reset", 1)
+        cfg.set("hotkey", "shift+z")
+    if not hotkey.set(cfg["hotkey"]):           # réglage illisible (ancienne capture abîmée) : Shift + Z
+        cfg.set("hotkey", DEFAULTS["hotkey"])
+        hotkey.set(cfg["hotkey"])
+    # panneau ouvert : le raccourci le referme (voulu par Tom), au lieu d'écrire la lettre dans la recherche
     popup.open_window.connect(show_window)
 
     def refresh_all():
@@ -113,18 +117,11 @@ def run():
     tray.activated.connect(on_tray)
     tray.show()
 
-    # raccourci choisi pris par une autre application : on le dit au lieu de changer de touche en silence
-    if hotkey.combo != cfg["hotkey"]:
-        wanted = hotkey_text(cfg["hotkey"])
-        msg = (f"{wanted} est déjà pris par une autre application. Pince utilise {hotkey_text(hotkey.combo)} à la place."
-               if hotkey.combo else f"{wanted} est déjà pris par une autre application. Choisis un autre raccourci dans Pince.")
-        tray.showMessage("Raccourci de Pince", msg, QSystemTrayIcon.Warning, 8000)
-
     def on_hidden_to_tray():
         if not cfg["tray_hint_shown"]:
             cfg.set("tray_hint_shown", True)
             tray.showMessage("Pince reste active", "Le presse-papiers continue d'être gardé. "
-                             f"Raccourci : {cfg['hotkey'].replace('+', ' + ')}. Clique sur l'icône pour l'ouvrir.",
+                             f"Raccourci : {hotkey_text(cfg['hotkey'])}. Clique sur l'icône pour l'ouvrir.",
                              QSystemTrayIcon.Information, 6000)
 
     win.hidden_to_tray.connect(on_hidden_to_tray)

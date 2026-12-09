@@ -15,7 +15,7 @@ IMAGES_DIR.mkdir(parents=True, exist_ok=True)
 DEFAULT_EXCLUDED = "keepass\nbitwarden\n1password\nlastpass\ndashlane\nnordpass\nenpass\nkeeper\nroboform\nproton pass"
 
 DEFAULTS = {
-    "hotkey": "shift+v",         # voulu par Tom : géré par une écoute ciblée (Windows refuse Shift + lettre)
+    "hotkey": "shift+z",         # choisi par Tom
     "max_items": 500,            # éléments gardés (les épinglés ne comptent pas)
     "keep_images": True,
     "max_image_mb": 10,
@@ -24,6 +24,7 @@ DEFAULTS = {
     "capture_paused": False,
     "autostart": False,
     "tray_hint_shown": False,
+    "hotkey_reset": 0,           # 1 : raccourci remis une fois à Shift + Z (déc. 2026, captures en « MAJ » abîmées)
     "auto_update": False,        # mise à jour de Pince : False = demander « Mettre à jour ? », True = toute seule
 }
 

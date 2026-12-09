@@ -1,26 +1,20 @@
 """Raccourci clavier global et capture d'une nouvelle combinaison.
 
-Deux mécanismes :
-- Combinaisons avec Ctrl, Alt ou Win : l'API officielle RegisterHotKey. Aucune autre touche n'est interceptée.
-- « Shift + V » seul : Windows refuse de l'enregistrer (il bloquerait les V majuscules), donc une écoute clavier
-  ciblée (crochet WH_KEYBOARD_LL) qui ne réagit QU'À cette combinaison et laisse passer toutes les autres touches.
+Une seule écoute clavier (crochet WH_KEYBOARD_LL) dans son propre thread. Elle ne réagit QU'À la combinaison
+choisie (modificateurs exacts + touche) et laisse passer toutes les autres touches. Pas de RegisterHotKey :
+le raccourci choisi marche toujours, même si une autre application utilise la même combinaison.
+La capture d'une nouvelle combinaison lit les codes de touche (pas les noms, qui changent selon la langue).
 """
 import ctypes
 import threading
 import time
 from ctypes import wintypes
 
-from PySide6.QtCore import QAbstractNativeEventFilter, QCoreApplication, QObject, Signal
+from PySide6.QtCore import QObject, Signal
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-user32.RegisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int, wintypes.UINT, wintypes.UINT]
-user32.RegisterHotKey.restype = wintypes.BOOL
-user32.UnregisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int]
-
-WM_HOTKEY = 0x0312
-HOTKEY_ID = 0x5043  # « PC »
-MOD_NOREPEAT = 0x4000
+ALIASES = {"maj": "shift", "majuscule": "shift", "contrôle": "ctrl", "control": "ctrl", "win": "windows"}
 MODIFIERS = {"alt": 0x1, "ctrl": 0x2, "shift": 0x4, "windows": 0x8}
 KEYS = {"space": 0x20, "enter": 0x0D, "tab": 0x09, "esc": 0x1B, "insert": 0x2D, "delete": 0x2E, "home": 0x24,
         "end": 0x23, "page up": 0x21, "page down": 0x22, "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28,
@@ -42,7 +36,7 @@ def hotkey_text(combo):
 def parse(combo):
     """« ctrl+shift+v » -> (modificateurs, code de touche), ou None si la combinaison n'est pas utilisable."""
     mods, vk = 0, None
-    for token in (t.strip() for t in combo.lower().split("+")):
+    for token in (ALIASES.get(t.strip(), t.strip()) for t in combo.lower().split("+")):
         if token in MODIFIERS:
             mods |= MODIFIERS[token]
         elif len(token) == 1 and token.isalnum():
@@ -52,26 +46,6 @@ def parse(combo):
         else:
             return None
     return (mods, vk) if mods and vk is not None else None  # il faut au moins un modificateur ET une touche
-
-
-def is_shift_letter(combo):
-    """Vrai pour « shift+<lettre> » : la seule forme que Windows refuse et qu'on gère par écoute ciblée."""
-    parts = [t.strip() for t in combo.lower().split("+")]
-    return len(parts) == 2 and parts[0] == "shift" and len(parts[1]) == 1 and parts[1].isalpha()
-
-
-class _Filter(QAbstractNativeEventFilter):
-    def __init__(self, callback):
-        super().__init__()
-        self.callback = callback
-
-    def nativeEventFilter(self, event_type, message):
-        if event_type == b"windows_generic_MSG":
-            msg = wintypes.MSG.from_address(int(message))
-            if msg.message == WM_HOTKEY and msg.wParam == HOTKEY_ID:
-                self.callback()
-                return True, 0
-        return False, 0
 
 
 # --- écoute ciblée de « Shift + lettre »
@@ -106,14 +80,36 @@ def _down(vk):
     return bool(user32.GetAsyncKeyState(vk) & 0x8000)
 
 
-class ShiftLetterHook:
-    """Réagit à Shift + <lettre> et à rien d'autre. Tourne dans son propre thread : une interface occupée
-    ne ralentit jamais le clavier du système."""
+MOD_VKS = {0x10, 0x11, 0x12, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, VK_LWIN, VK_RWIN, 0x14}  # + Verr. Maj
+VK_ESCAPE = 0x1B
+NAMES = {vk: name for name, vk in KEYS.items()}
 
-    def __init__(self, vk, callback, ignore_injected=True):
-        self.vk, self.callback, self.ignore_injected = vk, callback, ignore_injected
-        self.suspended = False      # vrai : on laisse passer la combinaison (ex. panneau ouvert, on y tape un V)
-        self._swallowing = False
+
+def current_mods():
+    return ((MODIFIERS["ctrl"] if _down(VK_CONTROL) else 0) | (MODIFIERS["alt"] if _down(VK_MENU) else 0)
+            | (MODIFIERS["shift"] if _down(VK_SHIFT) else 0)
+            | (MODIFIERS["windows"] if _down(VK_LWIN) or _down(VK_RWIN) else 0))
+
+
+def combo_name(mods, vk):
+    """(modificateurs, code de touche) -> « ctrl+shift+v », ou "" si la touche n'a pas de nom connu."""
+    if 0x30 <= vk <= 0x39 or 0x41 <= vk <= 0x5A:
+        key = chr(vk).lower()
+    else:
+        key = NAMES.get(vk, "")
+    if not key or not mods:
+        return ""
+    order = ["ctrl", "alt", "shift", "windows"]
+    return "+".join([m for m in order if mods & MODIFIERS[m]] + [key])
+
+
+class _LLHook:
+    """Écoute clavier bas niveau dans son propre thread : une interface occupée ne ralentit jamais le clavier.
+    Windows retire en silence une écoute qui a tardé à répondre : on la réinstalle toutes les 20 s
+    (la nouvelle d'abord, puis on retire l'ancienne : aucun trou)."""
+
+    def __init__(self, rearm=True):
+        self.rearm = rearm
         self._thread_id = 0
         self._ready = threading.Event()
         self._ok = False
@@ -136,9 +132,7 @@ class ShiftLetterHook:
         self._ready.set()
         if not hook:
             return
-        # Windows retire en silence une écoute clavier qui a tardé à répondre (aucun moyen de le savoir).
-        # On la réinstalle donc régulièrement : la nouvelle d'abord, puis on retire l'ancienne (aucun trou).
-        timer = user32.SetTimer(None, 0, REARM_MS, None)
+        timer = user32.SetTimer(None, 0, REARM_MS, None) if self.rearm else 0
         msg = wintypes.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             if msg.message == WM_TIMER:
@@ -154,20 +148,39 @@ class ShiftLetterHook:
         try:
             if n_code == 0:
                 kb = ctypes.cast(l_param, ctypes.POINTER(_KbdLL)).contents
-                if kb.vkCode == self.vk and not (self.ignore_injected and kb.flags & LLKHF_INJECTED):
-                    if w_param in (WM_KEYDOWN, WM_SYSKEYDOWN):
-                        if (not self.suspended and _down(VK_SHIFT) and not _down(VK_CONTROL) and not _down(VK_MENU)
-                                and not _down(VK_LWIN) and not _down(VK_RWIN)):
-                            if not self._swallowing:
-                                self._swallowing = True
-                                self.callback()
-                            return 1  # la touche n'atteint pas l'application active (pas de « V » écrit)
-                    elif w_param in (WM_KEYUP, WM_SYSKEYUP) and self._swallowing:
-                        self._swallowing = False
-                        return 1
+                if self.handle(kb, w_param in (WM_KEYDOWN, WM_SYSKEYDOWN)):
+                    return 1  # la touche n'atteint pas l'application active
         except Exception:
             pass
         return user32.CallNextHookEx(None, n_code, w_param, l_param)
+
+    def handle(self, kb, down):
+        return False
+
+
+class ComboHook(_LLHook):
+    """Réagit à la combinaison choisie (modificateurs exacts) et à rien d'autre."""
+
+    def __init__(self, mods, vk, callback, ignore_injected=True):
+        super().__init__()
+        self.mods, self.vk, self.callback, self.ignore_injected = mods, vk, callback, ignore_injected
+        self.suspended = False      # vrai : on laisse passer la combinaison (ex. panneau ouvert, on y tape un V)
+        self._swallowing = False
+
+    def handle(self, kb, down):
+        if kb.vkCode != self.vk or (self.ignore_injected and kb.flags & LLKHF_INJECTED):
+            return False
+        if down:
+            if not self.suspended and current_mods() == self.mods:
+                if not self._swallowing:
+                    self._swallowing = True
+                    self.callback()
+                return True
+            return False
+        if self._swallowing:
+            self._swallowing = False
+            return True
+        return False
 
 
 class GlobalHotkey(QObject):
@@ -176,49 +189,59 @@ class GlobalHotkey(QObject):
     def __init__(self):
         super().__init__()
         self.combo = ""
-        self._registered = False
         self._hook = None
         self.suspended = False
         self.ignore_injected = True  # les tests mettent False pour simuler des touches
-        self._filter = _Filter(self.triggered.emit)
-        QCoreApplication.instance().installNativeEventFilter(self._filter)
 
     def set_suspended(self, value):
-        """Pendant que le panneau est ouvert, « Shift + V » doit pouvoir écrire un V dans la recherche."""
+        """Pendant que le panneau est ouvert, la combinaison doit pouvoir s'écrire dans la recherche."""
         self.suspended = value
         if self._hook:
             self._hook.suspended = value
 
     def set(self, combo):
-        """Active la combinaison. Renvoie False si elle est inutilisable ou déjà prise par une autre application."""
+        """Active la combinaison. Renvoie False seulement si elle est illisible (il faut un modificateur et une touche)."""
         self.clear()
-        if is_shift_letter(combo):
-            hook = ShiftLetterHook(ord(combo.split("+")[1].strip().upper()), self.triggered.emit, self.ignore_injected)
-            hook.suspended = self.suspended
-            if not hook.start():
-                return False
-            self._hook, self.combo = hook, combo
-            return True
         parsed = parse(combo)
         if not parsed:
             return False
-        mods, vk = parsed
-        if not user32.RegisterHotKey(None, HOTKEY_ID, mods | MOD_NOREPEAT, vk):
+        hook = ComboHook(parsed[0], parsed[1], self.triggered.emit, self.ignore_injected)
+        hook.suspended = self.suspended
+        if not hook.start():
             return False
-        self.combo, self._registered = combo, True
+        self._hook, self.combo = hook, combo
         return True
 
     def clear(self):
-        if self._registered:
-            user32.UnregisterHotKey(None, HOTKEY_ID)
-            self._registered = False
         if self._hook:
             self._hook.stop()
             self._hook = None
+        self.combo = ""
+
+
+class _CaptureHook(_LLHook):
+    """Attend la prochaine touche (autre qu'un modificateur) et note les modificateurs tenus à ce moment."""
+
+    def __init__(self, done):
+        super().__init__(rearm=False)
+        self.done = done
+        self.finished = False
+
+    def handle(self, kb, down):
+        if self.finished or kb.vkCode in MOD_VKS or kb.flags & LLKHF_INJECTED:
+            return False
+        if down:
+            self.finished = True
+            combo = "" if kb.vkCode == VK_ESCAPE else combo_name(current_mods(), kb.vkCode)
+            self.done(combo)
+            self.stop()
+            return True     # la touche capturée ne s'écrit nulle part
+        return False
 
 
 class HotkeyCapture(QObject):
-    """Capture la prochaine combinaison pressée, en suspendant le raccourci actuel pendant ce temps."""
+    """Capture la prochaine combinaison pressée, en suspendant le raccourci actuel pendant ce temps.
+    Échap ou 10 s sans rien : on garde l'ancien raccourci."""
     captured = Signal(str)
 
     def __init__(self, hotkey):
@@ -226,20 +249,25 @@ class HotkeyCapture(QObject):
         self.hotkey = hotkey
 
     def start(self):
-        import keyboard  # utilisé seulement ici, le temps d'une capture
-
         previous = self.hotkey.combo
         self.hotkey.clear()
+        result = []
+        got = threading.Event()
+
+        def done(combo):
+            result.append(combo)
+            got.set()
+
+        hook = _CaptureHook(done)
 
         def work():
-            try:
-                combo = keyboard.read_hotkey(suppress=False)
-            except Exception:
-                combo = ""
-            time.sleep(0.3)
+            if hook.start():
+                got.wait(10)
+            hook.stop()
+            combo = result[0] if result else ""
+            time.sleep(0.2)
             if not combo and previous:
                 self.hotkey.set(previous)  # rien capturé : on rétablit l'ancien
             self.captured.emit(combo)
 
         threading.Thread(target=work, daemon=True).start()
-
