@@ -14,7 +14,7 @@ from . import icons
 from .itemlist import ItemList, meta_of, title_of
 from .popup import FILTERS
 from .theme import C
-from .widgets import Card, KeyCaps, Row, Segmented, Select, Toast, Toggle, button, label, make_folds
+from .widgets import Card, KeyCaps, Row, Segmented, Select, Toast, Toggle, button, label, make_folds, make_tabs
 
 
 def _divider():
@@ -358,7 +358,7 @@ class SettingsPage(QWidget):
                          f"Activé : s'installe toute seule. Désactivé : Pince demande d'abord. Version {VERSION}", upd))
         lay.addWidget(card)
         lay.addStretch()
-        make_folds(lay, cfg, ("Raccourci",))
+        make_tabs(lay, cfg, "settings")
         self._confirm = QTimer(self)
         self._confirm.setSingleShot(True)
         self._confirm.timeout.connect(lambda: self.purge.setText("Effacer l'historique"))
