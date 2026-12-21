@@ -472,7 +472,7 @@ class MainWindow(QMainWindow):
             sl.addWidget(b)
             self.stack.addWidget(page)
         sl.addStretch()
-        sl.addWidget(label("Historique stocké sur ce PC", "faint"))
+        sl.addWidget(label("Tout reste sur ce PC", "faint"))
         lay.addWidget(side)
         lay.addWidget(self.stack, 1)
         install_palette(self)
