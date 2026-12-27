@@ -377,8 +377,8 @@ fn main() -> Result<(), slint::PlatformError> {
     });
     let test = std::env::var_os("PINCE_RUST_TEST").is_some();
     let toggle = || on_ui(|app| if app.visible.get() { app.hide() } else { app.open(false) });
-    if !hotkey::start(&shared.1.hotkey, test, toggle) {
-        hotkey::start(&Config::default().hotkey, test, toggle);
+    if !hotkey::start(&shared.1.hotkey, test, shared.1.quiet_in_games, toggle) {
+        hotkey::start(&Config::default().hotkey, test, shared.1.quiet_in_games, toggle);
     }
     on_ui(|_| system::drop_raw_input());
     slint::run_event_loop_until_quit()?;

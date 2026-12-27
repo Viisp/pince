@@ -15,6 +15,7 @@ static MODS: AtomicU32 = AtomicU32::new(0);
 static KEY: AtomicU32 = AtomicU32::new(0);
 static SWALLOWING: AtomicBool = AtomicBool::new(false);
 static ACCEPT_INJECTED: AtomicBool = AtomicBool::new(false);
+static QUIET_IN_GAMES: AtomicBool = AtomicBool::new(true);
 static ON_PRESS: OnceLock<fn()> = OnceLock::new();
 
 /// « ctrl+alt+z » -> (modificateurs, code de touche).
@@ -37,11 +38,12 @@ pub fn parse(combo: &str) -> Option<(u32, u32)> {
 }
 
 /// `accept_injected` : seulement pour les tests, qui simulent les touches.
-pub fn start(combo: &str, accept_injected: bool, on_press: fn()) -> bool {
+pub fn start(combo: &str, accept_injected: bool, quiet_in_games: bool, on_press: fn()) -> bool {
     let Some((mods, key)) = parse(combo) else { return false };
     MODS.store(mods, Relaxed);
     KEY.store(key, Relaxed);
     ACCEPT_INJECTED.store(accept_injected, Relaxed);
+    QUIET_IN_GAMES.store(quiet_in_games, Relaxed);
     ON_PRESS.set(on_press).ok();
     std::thread::spawn(|| unsafe {
         let mut hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(on_key), std::ptr::null_mut(), 0);
@@ -77,6 +79,10 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
         if kb.vkCode == KEY.load(Relaxed) && !injected {
             if matches!(wparam as u32, WM_KEYDOWN | WM_SYSKEYDOWN) {
                 if current_mods() == MODS.load(Relaxed) {
+                    // en jeu, la touche va au jeu (Shift pour courir…) et le panneau reste fermé
+                    if !SWALLOWING.load(Relaxed) && QUIET_IN_GAMES.load(Relaxed) && crate::system::in_game() {
+                        return CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam);
+                    }
                     if !SWALLOWING.swap(true, Relaxed) {
                         if let Some(f) = ON_PRESS.get() {
                             f();

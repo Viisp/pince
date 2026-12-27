@@ -1,6 +1,7 @@
 """Essai de bout en bout sous Windows : raccourci, recherche, collage, copie, capture, mots de passe ignorés.
 Vrai clavier et vrai presse-papiers, base temporaire.   python essai.py chemin\\pince-rust.exe [dossier des images]"""
 import ctypes
+import ctypes.wintypes
 import os
 import re
 import sqlite3
@@ -72,10 +73,12 @@ def opened():
 
 
 def hotkey():
-    o.keys(CTRL, ALT, 0x5A)
+    o.keys(SHIFT, 0x56)
     pump(0.7)
 
 
+data.mkdir()
+(data / "config.json").write_text('{"hotkey": "shift+v"}', "utf-8")
 p = subprocess.Popen([exe], env=env)
 check("démarre", bool(o.wait_for(lambda: o.tray_window(p.pid), 20)))
 pump(1)
@@ -158,6 +161,23 @@ put(u.RegisterClipboardFormatW("ExcludeClipboardContentFromMonitorProcessing"), 
 u.CloseClipboard()
 pump(0.8)
 check("ignore les mots de passe", not query("SELECT 1 FROM items WHERE text LIKE '%secret%'"))
+
+root.attributes("-fullscreen", True)
+focus()
+hotkey()
+check("rien ne s'ouvre pendant un jeu en plein écran", not opened())
+check("le jeu reçoit bien la touche", box.get("1.0", "end").strip().lower() == "v", repr(box.get("1.0", "end")))
+root.attributes("-fullscreen", False)
+focus()
+o.u.ClipCursor(ctypes.byref(ctypes.wintypes.RECT(30, 60, 200, 200)))
+hotkey()
+check("rien ne s'ouvre quand un jeu fenêtré tient la souris", not opened())
+o.u.ClipCursor(None)
+focus()
+hotkey()
+check("remarche hors du jeu", bool(opened()))
+o.keys(ESC)
+pump(0.3)
 
 second = subprocess.run([exe], env=env, timeout=10)
 pump(0.6)

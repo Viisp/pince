@@ -163,6 +163,41 @@ pub fn foreground() -> HWND {
     unsafe { GetForegroundWindow() }
 }
 
+/// Vrai si l'utilisateur est en train de jouer : jeu en plein écran (exclusif ou sans bordure), ou souris
+/// enfermée dans la fenêtre, comme le font les jeux fenêtrés à la première personne.
+pub fn in_game() -> bool {
+    unsafe {
+        let mut state = 0;
+        if SHQueryUserNotificationState(&mut state) == 0 && state == QUNS_RUNNING_D3D_FULL_SCREEN {
+            return true;
+        }
+        let hwnd = GetForegroundWindow();
+        let mut pid = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if hwnd.is_null() || pid == GetCurrentProcessId() {
+            return false;
+        }
+        let mut class = [0u16; 32];
+        let n = GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32) as usize;
+        if ["Progman", "WorkerW"].contains(&String::from_utf16_lossy(&class[..n]).as_str()) {
+            return false; // le bureau couvre aussi tout l'écran
+        }
+        let mut clip: RECT = std::mem::zeroed();
+        let (w, h) = (GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN));
+        if GetClipCursor(&mut clip) != 0 && (clip.right - clip.left < w || clip.bottom - clip.top < h) {
+            return true;
+        }
+        let mut mi: MONITORINFO = std::mem::zeroed();
+        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        let mut r: RECT = std::mem::zeroed();
+        GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut mi);
+        GetWindowRect(hwnd, &mut r);
+        let screen = mi.rcMonitor;
+        let covers = r.left <= screen.left && r.top <= screen.top && r.right >= screen.right && r.bottom >= screen.bottom;
+        covers && GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 & WS_CAPTION != WS_CAPTION
+    }
+}
+
 /// Coins, bord, pas d'animation d'ouverture et absence de bouton dans la barre des tâches.
 pub fn style_popup(hwnd: HWND) {
     unsafe {

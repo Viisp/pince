@@ -6,6 +6,7 @@ use std::path::Path;
 #[serde(default)]
 pub struct Config {
     pub hotkey: String,
+    pub quiet_in_games: bool,
     pub max_items: i64,
     pub keep_images: bool,
     pub max_image_mb: usize,
@@ -16,7 +17,8 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            hotkey: "ctrl+alt+z".into(), // pas Shift + Z : c'est le raccourci de la vraie Pince
+            hotkey: "shift+v".into(), // choisi par Tom
+            quiet_in_games: true,
             max_items: 500,
             keep_images: true,
             max_image_mb: 10,
