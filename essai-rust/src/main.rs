@@ -369,6 +369,7 @@ fn main() -> Result<(), slint::PlatformError> {
     if !hotkey::start(&shared.1.hotkey, test, toggle) {
         hotkey::start(&Config::default().hotkey, test, toggle);
     }
+    on_ui(|_| system::drop_raw_input());
     slint::run_event_loop_until_quit()?;
     system::stop();
     std::process::exit(0) // les autres threads n'ont rien à terminer

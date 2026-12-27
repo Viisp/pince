@@ -44,6 +44,7 @@ jobs:
           Copy-Item target/release/pince-rust.exe C:\rust
           & C:\rust\pince-rust.exe; Start-Sleep 5; Get-Process pince-rust | Stop-Process -Force
           python tests_windows/mesure.py "actuelle=C:\pince-actuelle\Pince.exe" "rust=C:\rust\pince-rust.exe"
-      - uses: actions/upload-artifact@v4
+      - name: Images des essais
         if: always()
-        with: { name: captures, path: essai-rust/captures, if-no-files-found: ignore }
+        run: |
+          python -c "import base64,io,glob; from PIL import Image; [(b:=io.BytesIO(), (i:=Image.open(f).convert('RGB')).crop((i.width//2-270,0,i.width//2+270,720)).save(b,'JPEG',quality=85), print('IMG',f.replace(chr(92),'/').split('/')[-1],base64.b64encode(b.getvalue()).decode())) for f in sorted(glob.glob('captures/*.png'))]"

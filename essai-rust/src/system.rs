@@ -9,6 +9,7 @@ use windows_sys::Win32::System::DataExchange::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+use windows_sys::Win32::UI::Input::{RegisterRawInputDevices, RAWINPUTDEVICE, RIDEV_REMOVE};
 use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -171,6 +172,18 @@ pub fn style_popup(hwnd: HWND) {
             DwmSetWindowAttribute(hwnd, attr, &value as *const u32 as _, 4);
         }
     }
+}
+
+/// La bibliothèque de fenêtres (winit) s'abonne aux entrées brutes du clavier. Windows n'appelle alors plus notre
+/// écoute du raccourci quand le panneau est devant : il ne se refermait pas avec le raccourci. On annule l'abonnement.
+pub fn drop_raw_input() {
+    let devices = [2, 6].map(|usage| RAWINPUTDEVICE {
+        usUsagePage: 1,
+        usUsage: usage, // 2 : souris, 6 : clavier
+        dwFlags: RIDEV_REMOVE,
+        hwndTarget: std::ptr::null_mut(),
+    });
+    unsafe { RegisterRawInputDevices(devices.as_ptr(), 2, std::mem::size_of::<RAWINPUTDEVICE>() as u32) };
 }
 
 fn key(vk: VIRTUAL_KEY, up: bool) -> INPUT {

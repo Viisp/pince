@@ -49,7 +49,7 @@ def main():
     runs = 3
     for arg in sys.argv[1:]:
         name, exe = arg.split("=", 1)
-        rs = [one(exe, 5) for _ in range(runs)]
+        rs = [one(exe, 10) for _ in range(runs)]
         opens = [x for r in rs for x in r["ouverture_ms"] if x is not None]
         folder = Path(exe).parent
         print(name, json.dumps({
@@ -62,7 +62,7 @@ def main():
             "processeur_repos_%": rs[-1]["processeur_repos_pct"],
             "disque_Mo": round(sum(f.stat().st_size for f in folder.rglob("*") if f.is_file()
                                    and "donnees" not in f.parts) / 2**20, 1),
-        }, ensure_ascii=False, indent=1), flush=True)
+        }, ensure_ascii=False), flush=True)
 
 
 main()
