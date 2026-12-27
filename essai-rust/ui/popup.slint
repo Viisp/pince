@@ -1,0 +1,334 @@
+// Le panneau : mêmes tailles et mêmes couleurs que pince/ui/popup.py et theme.py.
+import { ListView } from "std-widgets.slint";
+
+export struct Row {
+    id: int,
+    title: string,
+    meta: string,
+    icon: int,          // 0 texte, 1 lien, 2 fichiers, 3 image
+    thumb: image,
+    has-thumb: bool,
+    pinned: bool,
+    is-text: bool,
+}
+
+global C {
+    out property <color> bg: #141414;
+    out property <color> surface: #1a1a1a;
+    out property <color> raised: #232323;
+    out property <color> line: #2a2a2a;
+    out property <color> line2: #383838;
+    out property <color> t1: #ececec;
+    out property <color> t2: #a3a3a3;
+    out property <color> t3: #707070;
+}
+
+component Divider inherits Rectangle {
+    height: 1px;
+    background: C.line;
+}
+
+component Segmented inherits Rectangle {
+    in property <[string]> options;
+    in-out property <int> value;
+    callback picked(int);
+    property <[length]> widths: [58px, 82px, 76px, 62px];
+    property <[length]> lefts: [3px, 63px, 147px, 225px];
+    width: 290px;
+    height: 36px;
+    background: C.bg;
+    border-width: 1px;
+    border-color: C.line;
+    border-radius: 5px;
+
+    Rectangle {
+        x: root.lefts[root.value];
+        y: 3px;
+        width: root.widths[root.value];
+        height: 30px;
+        background: C.raised;
+        border-width: 1px;
+        border-color: C.line2;
+        border-radius: 4px;
+        animate x, width { duration: 180ms; easing: ease-out; }
+    }
+
+    for text[i] in root.options: touch := TouchArea {
+        x: root.lefts[i];
+        y: 3px;
+        width: root.widths[i];
+        height: 30px;
+        mouse-cursor: pointer;
+        clicked => {
+            root.value = i;
+            root.picked(i);
+        }
+        Text {
+            text: text;
+            color: root.value == i || touch.has-hover ? C.t1 : C.t2;
+            font-size: 13px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component Popup inherits Window {
+    in property <[Row]> rows;
+    in property <int> count;
+    in property <bool> can-paste: true;
+    in-out property <int> current: 0;
+    in-out property <int> filter: 0;
+    in-out property <string> query <=> search.text;
+
+    callback reload();
+    callback copy(int);
+    callback paste(int, bool);
+    callback toggle-pin(int);
+    callback delete(int);
+    callback dismiss();
+
+    title: "Pince Rust";
+    icon: @image-url("icon.ico");
+    no-frame: true;
+    always-on-top: true;
+    width: 500px;
+    height: 610px;
+    background: C.surface;
+    default-font-family: "Segoe UI Variable Text";
+    default-font-size: 13px;
+
+    private property <length> row-h: 58px;
+
+    public function reset() {
+        search.text = "";
+        root.filter = 0;
+        root.current = 0;
+        list.content-y = 0;
+        toast.shown = false;
+        search.focus();
+    }
+
+    public function show-row() {
+        if (root.current * root.row-h < -list.content-y) {
+            list.content-y = -root.current * root.row-h;
+        } else if ((root.current + 1) * root.row-h > list.visible-height - list.content-y) {
+            list.content-y = list.visible-height - (root.current + 1) * root.row-h;
+        }
+    }
+
+    function move(delta: int) {
+        if (root.count > 0) {
+            root.current = clamp(root.current + delta, 0, root.count - 1);
+            root.show-row();
+        }
+    }
+
+    function copied(i: int) {
+        toast.y = clamp(list.y + list.content-y + i * root.row-h + 15px, list.y + 4px, list.y + list.height - 32px);
+        toast.shown = true;
+        root.copy(i);
+    }
+
+    VerticalLayout {
+        HorizontalLayout {
+            height: 48px;
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 10px;
+            Image {
+                source: @image-url("icons/search.svg");
+                width: 16px;
+                image-fit: contain;
+            }
+            keys := FocusScope {
+                horizontal-stretch: 1;
+                // tout se fait depuis la zone de recherche
+                capture-key-pressed(e) => {
+                    if (e.text == Key.DownArrow) { root.move(1); return accept; }
+                    if (e.text == Key.UpArrow) { root.move(-1); return accept; }
+                    if (e.text == Key.PageDown) { root.move(8); return accept; }
+                    if (e.text == Key.PageUp) { root.move(-8); return accept; }
+                    if (e.text == Key.Return) { root.paste(root.current, e.modifiers.shift); return accept; }
+                    if (e.text == Key.Escape) { root.dismiss(); return accept; }
+                    if (e.text == Key.Delete && search.text == "") { root.delete(root.current); return accept; }
+                    if (e.modifiers.control && (e.text == "p" || e.text == "P")) {
+                        root.toggle-pin(root.current);
+                        return accept;
+                    }
+                    return reject;
+                }
+                Text {
+                    text: "Rechercher dans le presse-papiers";
+                    visible: search.text == "";
+                    color: C.t3;
+                    font-size: 15px;
+                    vertical-alignment: center;
+                    x: 0;
+                    height: 100%;
+                }
+                search := TextInput {
+                    height: 100%;
+                    width: 100%;
+                    color: C.t1;
+                    font-size: 15px;
+                    single-line: true;
+                    vertical-alignment: center;
+                    selection-background-color: #f2542d;
+                    selection-foreground-color: #141414;
+                    edited => { root.reload(); }
+                }
+            }
+        }
+        Divider { }
+        Rectangle {
+            height: 52px;
+            Segmented {
+                x: 12px;
+                y: 10px;
+                options: ["Tout", "Épinglés", "Images", "Liens"];
+                value <=> root.filter;
+                picked => { root.reload(); search.focus(); }
+            }
+        }
+        list := ListView {
+            vertical-stretch: 1;
+            for row[i] in root.rows: Rectangle {
+                height: root.row-h;
+                ContextMenuArea {
+                    Menu {
+                        MenuItem {
+                            title: root.can-paste ? "Coller" : "Copier";
+                            activated => { root.paste(i, false); }
+                        }
+                        MenuItem {
+                            title: root.can-paste ? "Coller sans mise en forme" : "Copier sans mise en forme";
+                            enabled: row.is-text;
+                            activated => { root.paste(i, true); }
+                        }
+                        MenuItem {
+                            title: row.pinned ? "Détacher" : "Épingler";
+                            activated => { root.toggle-pin(i); }
+                        }
+                        MenuSeparator { }
+                        MenuItem {
+                            title: "Supprimer";
+                            activated => { root.delete(i); }
+                        }
+                    }
+                    touch := TouchArea {
+                        pointer-event(e) => {
+                            if (e.kind == PointerEventKind.down) { root.current = i; }
+                        }
+                        clicked => { root.copied(i); }
+                        double-clicked => { root.paste(i, false); }
+                    }
+                }
+                Rectangle {
+                    x: 6px;
+                    y: 2px;
+                    width: parent.width - 12px;
+                    height: parent.height - 4px;
+                    border-radius: 4px;
+                    border-width: i == root.current ? 1px : 0px;
+                    border-color: C.line2;
+                    background: i == root.current ? C.raised : touch.has-hover ? #1f1f1f : transparent;
+                    Rectangle {
+                        x: 10px;
+                        y: 9px;
+                        width: 36px;
+                        height: 36px;
+                        border-radius: 3px;
+                        border-width: row.has-thumb ? 0px : 1px;
+                        border-color: C.line;
+                        background: #1b1b1b;
+                        clip: true;
+                        if row.has-thumb: Image {
+                            source: row.thumb;
+                            width: 36px;
+                            height: 36px;
+                            image-fit: cover;
+                        }
+                        if !row.has-thumb: Image {
+                            source: row.icon == 1 ? @image-url("icons/link.svg")
+                                : row.icon == 2 ? @image-url("icons/files.svg")
+                                : row.icon == 3 ? @image-url("icons/image.svg")
+                                : @image-url("icons/text.svg");
+                            width: 16px;
+                            height: 16px;
+                        }
+                    }
+                    Text {
+                        x: 58px;
+                        y: 9px;
+                        width: parent.width - 58px - (row.pinned ? 34px : 10px);
+                        height: 20px;
+                        text: row.title;
+                        color: C.t1;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        x: 58px;
+                        y: 30px;
+                        width: parent.width - 58px - (row.pinned ? 34px : 10px);
+                        height: 18px;
+                        text: row.meta;
+                        color: C.t3;
+                        font-family: "Cascadia Mono";
+                        font-size: 11px;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    if row.pinned: Image {
+                        source: @image-url("icons/pin.svg");
+                        x: parent.width - 26px;
+                        y: 19px;
+                        width: 16px;
+                        height: 16px;
+                    }
+                }
+            }
+        }
+        Divider { }
+        Text {
+            height: 38px;
+            text: root.can-paste ? "   Clic Copier   ↵ Coller   Shift+↵ Sans mise en forme   Ctrl+P Épingler"
+                : "   Clic ou ↵ Copier   Ctrl+P Épingler   Suppr Effacer";
+            color: C.t3;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+    }
+
+    if root.count == 0: Text {
+        text: search.text == "" ? "Rien pour l'instant" : "Aucun résultat";
+        color: C.t3;
+        y: 280px;
+    }
+
+    toast := Rectangle {
+        in-out property <bool> shown;
+        x: parent.width - 124px;
+        width: 86px;
+        height: 28px;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: C.line2;
+        background: C.raised;
+        opacity: self.shown ? 1 : 0;
+        animate opacity { duration: 120ms; }
+        Image {
+            source: @image-url("icons/check.svg");
+            x: 12px;
+            width: 14px;
+            height: 14px;
+        }
+        Text {
+            text: "Copié";
+            x: 34px;
+            color: C.t1;
+            font-size: 12px;
+        }
+    }
+}
