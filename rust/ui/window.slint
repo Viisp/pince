@@ -1,0 +1,738 @@
+// La grande fenêtre : historique avec aperçu, textes écrits à la main, réglages (voir pince/ui/window.py).
+import { ListView } from "std-widgets.slint";
+import { Row, C, Tip, Divider, Segmented, Filters, Button, Toggle, Field, Area, RowView, CopiedToast } from "theme.slint";
+
+export struct Found {
+    title: string,
+    place: string,
+    page: int,
+    tab: int,
+    line: int,
+}
+
+component Nav inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> active;
+    callback clicked <=> touch.clicked;
+    height: 36px;
+    border-radius: 4px;
+    border-width: root.active ? 1px : 0px;
+    border-color: C.line2;
+    background: root.active ? C.raised : touch.has-hover ? C.surface : transparent;
+    Image {
+        source: root.icon;
+        x: 12px;
+        width: 16px;
+        height: 16px;
+        colorize: root.active ? C.t1 : C.t2;
+    }
+    Text {
+        x: 38px;
+        text: root.text;
+        color: root.active || touch.has-hover ? C.t1 : C.t2;
+    }
+    touch := TouchArea { mouse-cursor: pointer; }
+}
+
+component Setting inherits Rectangle {
+    in property <string> title;
+    in property <string> hint;
+    in property <bool> flash;
+    in property <bool> tall;
+    height: root.tall ? 160px : 60px;
+    Rectangle {
+        x: -8px;
+        width: parent.width + 16px;
+        y: 2px;
+        height: parent.height - 4px;
+        border-width: 1px;
+        border-radius: 5px;
+        border-color: C.accent;
+        opacity: root.flash ? 1 : 0;
+        animate opacity { duration: 300ms; }
+    }
+    touch := TouchArea {
+        // la bulle suit la ligne survolée, un peu sous la souris
+        changed has-hover => { Tip.text = self.has-hover ? root.hint : ""; }
+        moved => { }
+        pointer-event(e) => {
+            Tip.x = self.absolute-position.x + self.mouse-x;
+            Tip.y = self.absolute-position.y + self.mouse-y;
+        }
+    }
+    Text {
+        y: root.tall ? 14px : (parent.height - self.height) / 2;
+        x: 0;
+        text: root.title;
+        color: C.t1;
+    }
+    HorizontalLayout {
+        padding-top: root.tall ? 42px : 0px;
+        padding-bottom: root.tall ? 12px : 0px;
+        alignment: root.tall ? stretch : end;
+        VerticalLayout {
+            alignment: root.tall ? stretch : center;
+            @children
+        }
+    }
+    Divider { y: parent.height - 1px; }
+}
+
+component Key inherits Rectangle {
+    in property <string> text;
+    height: 40px;
+    min-width: 36px;
+    Rectangle { y: 4px; height: 36px; border-radius: 4px; background: #0a0a0a; }
+    Rectangle {
+        y: 1px;
+        height: 36px;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: C.line2;
+        background: C.raised;
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-bottom: 3px;
+        Text {
+            text: root.text;
+            color: C.t1;
+            font-family: "Cascadia Mono";
+            font-size: 14px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    // historique
+    in property <[Row]> rows;
+    in property <int> count;
+    in-out property <int> current;
+    in-out property <int> filter;
+    in-out property <string> query <=> search.text;
+    in property <string> totals;
+    in property <string> preview-title;
+    in property <string> preview-meta;
+    in property <string> preview-text;
+    in property <image> preview-image;
+    in property <bool> preview-is-image;
+    in property <bool> pinned;
+    in property <bool> editable;
+    in property <bool> just-copied;
+    callback reload();
+    callback select(int);
+    callback copy(int, bool);
+    callback toggle-pin();
+    callback delete();
+    // texte écrit à la main ; id 0 = nouveau
+    in-out property <bool> editing;
+    in-out property <int> edit-id;
+    in-out property <string> edit-title <=> ed-title.text;
+    in-out property <string> edit-text <=> ed-text.text;
+    callback edit();
+    callback save-text(int, string, string);
+    // réglages
+    in-out property <int> page;
+    in-out property <int> tab;
+    in property <[string]> keys;
+    in property <bool> capturing;
+    in property <bool> paused;
+    in property <bool> ignore-sensitive;
+    in property <bool> keep-images;
+    in property <bool> quiet-in-games;
+    in property <bool> autostart;
+    in property <bool> auto-update;
+    in property <string> excluded;
+    in property <int> size-index;
+    in property <string> version;
+    in property <string> purge-text;
+    callback set-option(string, bool);
+    callback set-excluded(string);
+    callback set-size(int);
+    callback change-hotkey();
+    callback purge();
+    // Ctrl + K
+    in property <[Found]> found;
+    in property <int> found-count;
+    private property <bool> palette;
+    private property <int> palette-row;
+    private property <int> flash: -1;
+    callback find(string);
+
+    title: "Pince";
+    icon: @image-url("logo.png");
+    preferred-width: 1040px;
+    preferred-height: 700px;
+    min-width: 900px;
+    min-height: 600px;
+    background: C.bg;
+    default-font-family: "Segoe UI Variable Text";
+    default-font-size: 13px;
+
+    private property <length> row-h: 58px;
+
+    public function focus-search() { search.take-focus(); }
+    public function preview-top() { preview.to-top(); }
+
+    function move(delta: int) {
+        if (root.count > 0) {
+            root.current = clamp(root.current + delta, 0, root.count - 1);
+            if (root.current * root.row-h < -list.content-y) {
+                list.content-y = -root.current * root.row-h;
+            } else if ((root.current + 1) * root.row-h > list.visible-height - list.content-y) {
+                list.content-y = list.visible-height - (root.current + 1) * root.row-h;
+            }
+            root.select(root.current);
+        }
+    }
+
+    function open-editor() {
+        root.editing = true;
+        ed-text.take-focus();
+    }
+
+    function close-editor() {
+        root.editing = false;
+        search.take-focus();
+    }
+
+    function open-palette() {
+        root.palette = true;
+        root.palette-row = 0;
+        finder.text = "";
+        root.find("");
+        finder.take-focus();
+    }
+
+    function go(f: Found) {
+        root.palette = false;
+        root.page = f.page;
+        if (f.page == 1 && f.tab >= 0) {
+            root.tab = f.tab;
+            root.flash = f.line;
+        }
+        search.take-focus();
+    }
+
+    Timer {
+        interval: 1200ms;
+        running: root.flash >= 0;
+        triggered => { root.flash = -1; }
+    }
+    Timer {
+        interval: 900ms;
+        running: toast.shown;
+        triggered => { toast.shown = false; }
+    }
+
+    FocusScope {
+        capture-key-pressed(e) => {
+            if (e.modifiers.control && (e.text == "k" || e.text == "K")) {
+                root.open-palette();
+                return accept;
+            }
+            if (root.palette) {
+                if (e.text == Key.Escape) { root.palette = false; search.take-focus(); return accept; }
+                if (e.text == Key.DownArrow && root.found-count > 0) {
+                    root.palette-row = mod(root.palette-row + 1, root.found-count);
+                    return accept;
+                }
+                if (e.text == Key.UpArrow && root.found-count > 0) {
+                    root.palette-row = mod(root.palette-row + root.found-count - 1, root.found-count);
+                    return accept;
+                }
+                if (e.text == Key.Return && root.found-count > 0) {
+                    root.go(root.found[root.palette-row]);
+                    return accept;
+                }
+                return reject;
+            }
+            if (root.editing) {
+                if (e.text == Key.Escape) { root.close-editor(); return accept; }
+                return reject;
+            }
+            if (root.page == 0 && search-focused.value) {
+                if (e.text == Key.DownArrow) { root.move(1); return accept; }
+                if (e.text == Key.UpArrow) { root.move(-1); return accept; }
+                if (e.text == Key.Return) { root.copy(root.current, true); return accept; }
+            }
+            return reject;
+        }
+        search-focused := Rectangle {
+            property <bool> value: true;
+            width: 0px;
+        }
+
+        HorizontalLayout {
+            // --- colonne de gauche
+            Rectangle {
+                width: 184px;
+                background: C.side;
+                Rectangle { x: parent.width - 1px; width: 1px; background: C.line; }
+                Image {
+                    source: @image-url("logo.png");
+                    x: 20px;
+                    y: 20px;
+                    width: 28px;
+                    height: 28px;
+                }
+                Text {
+                    x: 58px;
+                    y: 24px;
+                    text: "Pince";
+                    color: C.t1;
+                    font-size: 15px;
+                    font-weight: 500;
+                }
+                Nav {
+                    x: 16px;
+                    y: 72px;
+                    width: 152px;
+                    text: "Presse-papiers";
+                    icon: @image-url("icons/copy.svg");
+                    active: root.page == 0;
+                    clicked => { root.page = 0; search.take-focus(); }
+                }
+                Nav {
+                    x: 16px;
+                    y: 110px;
+                    width: 152px;
+                    text: "Réglages";
+                    icon: @image-url("icons/sliders.svg");
+                    active: root.page == 1;
+                    clicked => { root.page = 1; }
+                }
+                Text {
+                    x: 16px;
+                    y: parent.height - 34px;
+                    text: "Tout reste sur ce PC";
+                    color: C.t3;
+                    font-size: 12px;
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+                // --- presse-papiers
+                VerticalLayout {
+                    visible: root.page == 0;
+                    padding-left: 32px;
+                    padding-right: 32px;
+                    padding-top: 28px;
+                    padding-bottom: 24px;
+                    spacing: 14px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        height: 36px;
+                        Text {
+                            text: "Presse-papiers";
+                            color: C.t1;
+                            font-size: 22px;
+                            font-weight: 500;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        Text {
+                            text: root.totals;
+                            color: C.t3;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                        Button {
+                            text: "Nouveau texte épinglé";
+                            icon: @image-url("icons/plus.svg");
+                            clicked => {
+                                root.edit-id = 0;
+                                root.edit-title = "";
+                                root.edit-text = "";
+                                root.open-editor();
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        height: 36px;
+                        search := Field {
+                            horizontal-stretch: 1;
+                            placeholder: "Rechercher";
+                            edited => { root.reload(); }
+                        }
+                        Filters {
+                            value <=> root.filter;
+                            picked => { root.reload(); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 16px;
+                        vertical-stretch: 1;
+                        card := Rectangle {
+                            horizontal-stretch: 6;
+                            preferred-width: 0px;
+                            min-width: 330px;
+                            background: C.surface;
+                            border-width: 1px;
+                            border-color: C.line;
+                            border-radius: 6px;
+                            list := ListView {
+                                x: 4px;
+                                y: 6px;
+                                width: parent.width - 8px;
+                                height: parent.height - 12px;
+                                for row[i] in root.rows: Rectangle {
+                                    height: root.row-h;
+                                    touch := TouchArea {
+                                        clicked => {
+                                            root.current = i;
+                                            root.select(i);
+                                            root.copy(i, false);
+                                            toast.y = clamp(6px + list.content-y + i * root.row-h + 15px, 8px, card.height - 36px);
+                                            toast.shown = true;
+                                        }
+                                    }
+                                    RowView {
+                                        item: row;
+                                        selected: i == root.current;
+                                        hovered: touch.has-hover;
+                                    }
+                                }
+                            }
+                            toast := CopiedToast {
+                                x: parent.width - 134px;
+                            }
+                            if root.count == 0: Text {
+                                text: search.text == "" ? "Rien pour l'instant" : "Aucun résultat";
+                                color: C.t3;
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 5;
+                            preferred-width: 0px;
+                            min-width: 270px;
+                            spacing: 12px;
+                            VerticalLayout {
+                                spacing: 6px;
+                                Text {
+                                    text: root.preview-title;
+                                    color: C.t1;
+                                    font-weight: 500;
+                                    overflow: elide;
+                                    height: 20px;
+                                }
+                                Text {
+                                    text: root.preview-meta;
+                                    color: C.t2;
+                                    font-family: "Cascadia Mono";
+                                    font-size: 12px;
+                                    overflow: elide;
+                                    height: 18px;
+                                }
+                            }
+                            Rectangle {
+                                vertical-stretch: 1;
+                                preview := Area {
+                                    visible: !root.preview-is-image;
+                                    width: 100%;
+                                    height: 100%;
+                                    read-only: true;
+                                    text: root.preview-text;
+                                }
+                                if root.preview-is-image: Rectangle {
+                                    background: C.bg;
+                                    border-width: 1px;
+                                    border-color: C.line2;
+                                    border-radius: 4px;
+                                    Image {
+                                        source: root.preview-image;
+                                        width: parent.width - 16px;
+                                        height: parent.height - 16px;
+                                        image-fit: contain;
+                                    }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                height: 36px;
+                                Button {
+                                    kind: 0;
+                                    text: root.just-copied ? "Copié" : "Copier";
+                                    enabled: root.count > 0;
+                                    clicked => { root.copy(root.current, true); }
+                                }
+                                Button {
+                                    text: root.pinned ? "Détacher" : "Épingler";
+                                    icon: @image-url("icons/pin-grey.svg");
+                                    enabled: root.count > 0;
+                                    clicked => { root.toggle-pin(); }
+                                }
+                                if root.editable: Button {
+                                    text: "Modifier";
+                                    icon: @image-url("icons/pencil.svg");
+                                    clicked => {
+                                        root.edit();
+                                        root.open-editor();
+                                    }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                Button {
+                                    kind: 2;
+                                    hint: "Supprimer";
+                                    icon: @image-url("icons/trash.svg");
+                                    enabled: root.count > 0;
+                                    clicked => { root.delete(); }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // --- réglages
+                if root.page == 1: Rectangle {
+                    VerticalLayout {
+                        x: 16px;
+                        y: 28px;
+                        width: 134px;
+                        height: 100px;
+                        spacing: 2px;
+                        for name[i] in ["Raccourci", "Historique", "Windows"]: Rectangle {
+                            height: 32px;
+                            border-radius: 4px;
+                            background: root.tab == i ? C.raised : transparent;
+                            menu-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.tab = i; }
+                            }
+                            Text {
+                                x: 10px;
+                                text: name;
+                                color: root.tab == i || menu-touch.has-hover ? C.t1 : C.t2;
+                            }
+                        }
+                    }
+                    Rectangle { x: 166px; width: 1px; background: C.line; }
+                    VerticalLayout {
+                        x: 199px;
+                        y: 24px;
+                        width: parent.width - 199px - 32px;
+                        alignment: start;
+                        Text {
+                            text: "Réglages";
+                            color: C.t1;
+                            font-size: 22px;
+                            font-weight: 500;
+                            height: 40px;
+                        }
+                        if root.tab == 0: VerticalLayout {
+                            Setting {
+                                title: "Raccourci";
+                                hint: "Ouvre le panneau depuis n'importe quelle application. Échap pendant « Modifier » : on garde l'actuel.";
+                                flash: root.flash == 0;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    if root.capturing: Key { text: "Appuie sur la combinaison"; }
+                                    for k in root.capturing ? [] : root.keys: Key { text: k; }
+                                    VerticalLayout {
+                                        padding-left: 4px;
+                                        alignment: center;
+                                        Button {
+                                            text: "Modifier";
+                                            icon: @image-url("icons/keyboard.svg");
+                                            enabled: !root.capturing;
+                                            clicked => { root.change-hotkey(); }
+                                        }
+                                    }
+                                }
+                            }
+                            Setting {
+                                title: "Couper le raccourci pendant un jeu";
+                                hint: "En plein écran, ou quand le jeu garde la souris dans sa fenêtre, la touche va au jeu";
+                                flash: root.flash == 1;
+                                Toggle { on: root.quiet-in-games; toggled(v) => { root.set-option("quiet_in_games", v); } }
+                            }
+                        }
+                        if root.tab == 1: VerticalLayout {
+                            Setting {
+                                title: "Suspendre la capture";
+                                hint: "Plus rien n'est ajouté à l'historique tant que c'est activé";
+                                flash: root.flash == 0;
+                                Toggle { on: root.paused; toggled(v) => { root.set-option("capture_paused", v); } }
+                            }
+                            Setting {
+                                title: "Ignorer les mots de passe";
+                                hint: "Ne garde pas ce que les gestionnaires de mots de passe demandent à Windows de ne pas conserver";
+                                flash: root.flash == 1;
+                                Toggle { on: root.ignore-sensitive; toggled(v) => { root.set-option("ignore_sensitive", v); } }
+                            }
+                            Setting {
+                                title: "Applications ignorées";
+                                hint: "Une par ligne : ce qu'elles copient n'est jamais gardé";
+                                flash: root.flash == 2;
+                                tall: true;
+                                ex := Area {
+                                    vertical-stretch: 1;
+                                    init => { self.text = root.excluded; }
+                                    edited => { root.set-excluded(self.text); }
+                                }
+                            }
+                            Setting {
+                                title: "Garder les images";
+                                hint: "Les images copiées sont enregistrées en PNG sur ce PC";
+                                flash: root.flash == 3;
+                                Toggle { on: root.keep-images; toggled(v) => { root.set-option("keep_images", v); } }
+                            }
+                            Setting {
+                                title: "Taille de l'historique";
+                                hint: "Nombre d'éléments gardés. Les épinglés ne comptent pas et ne sont jamais effacés";
+                                flash: root.flash == 4;
+                                Segmented {
+                                    width: 296px;
+                                    options: ["100", "300", "500", "1000", "2000"];
+                                    widths: [54px, 54px, 54px, 60px, 60px];
+                                    lefts: [3px, 59px, 115px, 171px, 233px];
+                                    value: root.size-index;
+                                    picked(i) => { root.set-size(i); }
+                                }
+                            }
+                            Setting {
+                                title: "Effacer l'historique";
+                                hint: "Supprime tout sauf les éléments épinglés";
+                                flash: root.flash == 5;
+                                Button {
+                                    kind: 2;
+                                    text: root.purge-text;
+                                    icon: @image-url("icons/trash.svg");
+                                    clicked => { root.purge(); }
+                                }
+                            }
+                        }
+                        if root.tab == 2: VerticalLayout {
+                            Setting {
+                                title: "Lancer au démarrage de Windows";
+                                hint: "Pince démarre réduite près de l'horloge";
+                                flash: root.flash == 0;
+                                Toggle { on: root.autostart; toggled(v) => { root.set-option("autostart", v); } }
+                            }
+                            Setting {
+                                title: "Mettre à jour automatiquement";
+                                hint: "Activé : s'installe toute seule. Désactivé : Pince demande d'abord. Version " + root.version;
+                                flash: root.flash == 1;
+                                Toggle { on: root.auto-update; toggled(v) => { root.set-option("auto_update", v); } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // --- écrire ou modifier un texte épinglé
+        Rectangle {
+            visible: root.editing;
+            background: #000000a0;
+            TouchArea { }
+            Rectangle {
+                width: 520px;
+                height: 372px;
+                background: C.bg;
+                border-width: 1px;
+                border-color: C.line2;
+                border-radius: 6px;
+                VerticalLayout {
+                    padding: 24px;
+                    padding-bottom: 20px;
+                    spacing: 8px;
+                    Text { text: "Nom (facultatif)"; color: C.t1; font-weight: 500; }
+                    ed-title := Field { placeholder: "Mon adresse"; }
+                    Rectangle { height: 4px; }
+                    Text { text: "Texte"; color: C.t1; font-weight: 500; }
+                    ed-text := Area { height: 160px; placeholder: "Le texte qui sera collé"; }
+                    Rectangle { vertical-stretch: 1; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Rectangle { horizontal-stretch: 1; }
+                        Button { kind: 3; text: "Annuler"; clicked => { root.close-editor(); } }
+                        Button {
+                            kind: 0;
+                            text: "Enregistrer";
+                            enabled: ed-text.text != "";
+                            clicked => {
+                                root.save-text(root.edit-id, ed-title.text, ed-text.text);
+                                root.close-editor();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // --- Ctrl + K
+        Rectangle {
+            visible: root.palette;
+            background: #00000078;
+            TouchArea { clicked => { root.palette = false; search.take-focus(); } }
+            Rectangle {
+                y: 70px;
+                width: 520px;
+                height: 52px + max(1, root.found-count) * 35px + 8px;
+                background: #0a0a0a;
+                border-width: 1px;
+                border-color: C.line2;
+                border-radius: 6px;
+                TouchArea { }
+                finder := Field {
+                    x: 8px;
+                    y: 8px;
+                    width: parent.width - 16px;
+                    placeholder: "Chercher un réglage…";
+                    edited => { root.palette-row = 0; root.find(self.text); }
+                }
+                for f[i] in root.found: Rectangle {
+                    x: 8px;
+                    y: 52px + i * 35px;
+                    width: parent.width - 16px;
+                    height: 33px;
+                    border-radius: 4px;
+                    background: i == root.palette-row ? C.raised : transparent;
+                    TouchArea { clicked => { root.go(f); } }
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        spacing: 10px;
+                        alignment: start;
+                        Text { text: f.title; color: C.t1; vertical-alignment: center; }
+                        Text { text: f.place; color: C.t3; vertical-alignment: center; }
+                    }
+                }
+                if root.found-count == 0: Text {
+                    x: 18px;
+                    y: 60px;
+                    text: "Aucun réglage trouvé";
+                    color: C.t2;
+                }
+            }
+        }
+
+        // --- info-bulle
+        Rectangle {
+            visible: root.page == 1 && Tip.text != "" && !root.palette;
+            x: clamp(Tip.x + 12px, 8px, root.width - self.width - 8px);
+            y: min(Tip.y + 20px, root.height - self.height - 8px);
+            width: min(420px, tip.preferred-width + 20px);
+            height: tip.preferred-height + 12px;
+            background: C.raised;
+            border-width: 1px;
+            border-color: C.line2;
+            border-radius: 4px;
+            tip := Text {
+                x: 10px;
+                y: 6px;
+                width: parent.width - 20px;
+                text: Tip.text;
+                color: C.t1;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

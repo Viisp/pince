@@ -194,6 +194,31 @@ impl Store {
         Ok(())
     }
 
+    /// Texte épinglé écrit à la main.
+    pub fn add_snippet(&self, title: &str, text: &str) -> rusqlite::Result<i64> {
+        let t = now();
+        let id = digest_of(&[title.as_bytes(), text.as_bytes(), t.to_string().as_bytes()]);
+        self.db.execute(
+            "INSERT INTO items (kind, text, title, source, search, digest, created, used, pinned, pin_order) \
+             VALUES ('text', ?1, ?2, 'Écrit à la main', ?3, ?4, ?5, ?5, 1, ?5)",
+            params![text, title, normalize(&format!("{title} {text}")), format!("snippet:{id}"), t],
+        )?;
+        Ok(self.db.last_insert_rowid())
+    }
+
+    pub fn update_text(&self, id: i64, title: &str, text: &str) -> rusqlite::Result<()> {
+        self.db.execute(
+            "UPDATE items SET title = ?1, text = ?2, html = '', search = ?3 WHERE id = ?4",
+            params![title, text, normalize(&format!("{title} {text}")), id],
+        )?;
+        Ok(())
+    }
+
+    /// (nombre d'éléments, dont épinglés)
+    pub fn counts(&self) -> rusqlite::Result<(i64, i64)> {
+        self.db.query_row("SELECT COUNT(*), COALESCE(SUM(pinned), 0) FROM items", [], |r| Ok((r.get(0)?, r.get(1)?)))
+    }
+
     pub fn toggle_pin(&self, id: i64) -> rusqlite::Result<()> {
         self.db.execute(
             "UPDATE items SET pin_order = CASE WHEN pinned = 1 THEN NULL ELSE ?1 END, pinned = 1 - pinned WHERE id = ?2",
@@ -233,6 +258,13 @@ impl Store {
             std::fs::remove_file(thumb_path(path)).ok();
         }
     }
+}
+
+/// Écrit à côté puis remplace : une coupure en pleine écriture laisse l'ancien fichier intact.
+pub fn write_safely(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, data)?;
+    std::fs::rename(tmp, path)
 }
 
 pub fn thumb_path(image: &Path) -> PathBuf {
@@ -282,6 +314,19 @@ mod tests {
         s.trim(1).unwrap();
         let all: Vec<_> = s.search("", 0, 9).unwrap().into_iter().map(|i| i.head).collect();
         assert_eq!(all, ["a", "c"]);
+    }
+
+    #[test]
+    fn textes_ecrits_a_la_main() {
+        let s = Store::open(&temp("snip")).unwrap();
+        s.add(&text("x"), "", "", None).unwrap();
+        let id = s.add_snippet("Adresse", "12 rue").unwrap();
+        s.add_snippet("Adresse", "12 rue").unwrap();
+        s.update_text(id, "Maison", "3 rue Été").unwrap();
+        assert_eq!(s.counts().unwrap(), (3, 2));
+        assert_eq!(s.search("maison ete", 1, 9).unwrap()[0].id, id);
+        s.trim(0).unwrap();
+        assert_eq!(s.counts().unwrap(), (2, 2));
     }
 
     #[test]

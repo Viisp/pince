@@ -1,77 +1,6 @@
-// Le panneau : mêmes tailles et mêmes couleurs que pince/ui/popup.py et theme.py.
+// Le panneau : mêmes tailles et mêmes couleurs que pince/ui/popup.py.
 import { ListView } from "std-widgets.slint";
-
-export struct Row {
-    id: int,
-    title: string,
-    meta: string,
-    icon: int,          // 0 texte, 1 lien, 2 fichiers, 3 image
-    thumb: image,
-    has-thumb: bool,
-    pinned: bool,
-    is-text: bool,
-}
-
-global C {
-    out property <color> bg: #141414;
-    out property <color> surface: #1a1a1a;
-    out property <color> raised: #232323;
-    out property <color> line: #2a2a2a;
-    out property <color> line2: #383838;
-    out property <color> t1: #ececec;
-    out property <color> t2: #a3a3a3;
-    out property <color> t3: #707070;
-}
-
-component Divider inherits Rectangle {
-    height: 1px;
-    background: C.line;
-}
-
-component Segmented inherits Rectangle {
-    in property <[string]> options;
-    in-out property <int> value;
-    callback picked(int);
-    property <[length]> widths: [58px, 82px, 76px, 62px];
-    property <[length]> lefts: [3px, 63px, 147px, 225px];
-    width: 290px;
-    height: 36px;
-    background: C.bg;
-    border-width: 1px;
-    border-color: C.line;
-    border-radius: 5px;
-
-    Rectangle {
-        x: root.lefts[root.value];
-        y: 3px;
-        width: root.widths[root.value];
-        height: 30px;
-        background: C.raised;
-        border-width: 1px;
-        border-color: C.line2;
-        border-radius: 4px;
-        animate x, width { duration: 180ms; easing: ease-out; }
-    }
-
-    for text[i] in root.options: touch := TouchArea {
-        x: root.lefts[i];
-        y: 3px;
-        width: root.widths[i];
-        height: 30px;
-        mouse-cursor: pointer;
-        clicked => {
-            root.value = i;
-            root.picked(i);
-        }
-        Text {
-            text: text;
-            color: root.value == i || touch.has-hover ? C.t1 : C.t2;
-            font-size: 13px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-    }
-}
+import { Row, C, Divider, Filters, RowView, CopiedToast, Button } from "theme.slint";
 
 export component Popup inherits Window {
     in property <[Row]> rows;
@@ -87,8 +16,9 @@ export component Popup inherits Window {
     callback toggle-pin(int);
     callback delete(int);
     callback dismiss();
+    callback open-window();
 
-    title: "Pince Rust";
+    title: "Pince - panneau";
     no-frame: true;
     always-on-top: true;
     width: 500px;
@@ -133,7 +63,7 @@ export component Popup inherits Window {
         HorizontalLayout {
             height: 48px;
             padding-left: 16px;
-            padding-right: 16px;
+            padding-right: 8px;
             spacing: 10px;
             Image {
                 source: @image-url("icons/search.svg");
@@ -178,14 +108,22 @@ export component Popup inherits Window {
                     edited => { root.reload(); }
                 }
             }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    kind: 3;
+                    hint: "Ouvrir la fenêtre";
+                    icon: @image-url("icons/sliders.svg");
+                    clicked => { root.open-window(); }
+                }
+            }
         }
         Divider { }
         Rectangle {
             height: 52px;
-            Segmented {
+            Filters {
                 x: 12px;
                 y: 10px;
-                options: ["Tout", "Épinglés", "Images", "Liens"];
                 value <=> root.filter;
                 picked => { root.reload(); search.focus(); }
             }
@@ -223,69 +161,10 @@ export component Popup inherits Window {
                         double-clicked => { root.paste(i, false); }
                     }
                 }
-                Rectangle {
-                    x: 6px;
-                    y: 2px;
-                    width: parent.width - 12px;
-                    height: parent.height - 4px;
-                    border-radius: 4px;
-                    border-width: i == root.current ? 1px : 0px;
-                    border-color: C.line2;
-                    background: i == root.current ? C.raised : touch.has-hover ? #1f1f1f : transparent;
-                    Rectangle {
-                        x: 10px;
-                        y: 9px;
-                        width: 36px;
-                        height: 36px;
-                        border-radius: 3px;
-                        border-width: row.has-thumb ? 0px : 1px;
-                        border-color: C.line;
-                        background: #1b1b1b;
-                        clip: true;
-                        if row.has-thumb: Image {
-                            source: row.thumb;
-                            width: 36px;
-                            height: 36px;
-                            image-fit: cover;
-                        }
-                        if !row.has-thumb: Image {
-                            source: row.icon == 1 ? @image-url("icons/link.svg")
-                                : row.icon == 2 ? @image-url("icons/files.svg")
-                                : row.icon == 3 ? @image-url("icons/image.svg")
-                                : @image-url("icons/text.svg");
-                            width: 16px;
-                            height: 16px;
-                        }
-                    }
-                    Text {
-                        x: 58px;
-                        y: 9px;
-                        width: parent.width - 58px - (row.pinned ? 34px : 10px);
-                        height: 20px;
-                        text: row.title;
-                        color: C.t1;
-                        overflow: elide;
-                        vertical-alignment: center;
-                    }
-                    Text {
-                        x: 58px;
-                        y: 30px;
-                        width: parent.width - 58px - (row.pinned ? 34px : 10px);
-                        height: 18px;
-                        text: row.meta;
-                        color: C.t3;
-                        font-family: "Cascadia Mono";
-                        font-size: 11px;
-                        overflow: elide;
-                        vertical-alignment: center;
-                    }
-                    if row.pinned: Image {
-                        source: @image-url("icons/pin.svg");
-                        x: parent.width - 26px;
-                        y: 19px;
-                        width: 16px;
-                        height: 16px;
-                    }
+                RowView {
+                    item: row;
+                    selected: i == root.current;
+                    hovered: touch.has-hover;
                 }
             }
         }
@@ -306,28 +185,7 @@ export component Popup inherits Window {
         y: 280px;
     }
 
-    toast := Rectangle {
-        in-out property <bool> shown;
+    toast := CopiedToast {
         x: parent.width - 124px;
-        width: 86px;
-        height: 28px;
-        border-radius: 4px;
-        border-width: 1px;
-        border-color: C.line2;
-        background: C.raised;
-        opacity: self.shown ? 1 : 0;
-        animate opacity { duration: 120ms; }
-        Image {
-            source: @image-url("icons/check.svg");
-            x: 12px;
-            width: 14px;
-            height: 14px;
-        }
-        Text {
-            text: "Copié";
-            x: 34px;
-            color: C.t1;
-            font-size: 12px;
-        }
     }
 }

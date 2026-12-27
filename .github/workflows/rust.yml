@@ -1,0 +1,57 @@
+# Pince (version Rust) : fabrication, essais sous Windows, puis publication quand l'envoi est sur main.
+# Publiée comme « pre-release » avec l'étiquette rust-v… : l'ancienne Pince, en Python, ne la voit pas.
+name: Pince Rust
+on:
+  push:
+    branches: [main, "claude/project-thread-wxac42"]
+    paths: ["rust/**", ".github/workflows/rust.yml"]
+permissions:
+  contents: write
+jobs:
+  essai:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run: { working-directory: rust, shell: pwsh }
+    env: { PYTHONUTF8: "1", CARGO_INCREMENTAL: "0", PINCE_VERSION: "2.0.${{ github.run_number }}", RUSTFLAGS: "-Ctarget-feature=+crt-static" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target
+          key: rust-${{ hashFiles('rust/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: rust-${{ hashFiles('rust/Cargo.lock') }}-
+      - run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with: { name: pince-rust, path: rust/target/release/pince-rust.exe }
+      - run: cargo test
+      - name: Essai de bout en bout
+        run: |
+          pip install -q pillow
+          python tests_windows/essai.py target/release/pince-rust.exe captures
+      - name: Comparaison avec la Pince publiée
+        if: always()
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release download --repo $env:GITHUB_REPOSITORY --pattern "*.exe" --dir setup
+          $s = (Get-ChildItem setup/*.exe)[0].FullName
+          Start-Process $s -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/DIR=C:\pince-actuelle" -Wait
+          Get-Process Pince -ErrorAction SilentlyContinue | Stop-Process -Force
+          python -c "import sys,re,pathlib; sys.path.insert(0,'tests_windows'); import outils; s=re.search(r'SCHEMA = \x22\x22\x22(.*?)\x22\x22\x22', pathlib.Path('../pince/store.py').read_text('utf-8'), re.S)[1]; outils.seed(pathlib.Path('C:/faux'), s)"
+          $env:PINCE_DATA = "C:\faux"; $env:PINCE_RUST_DATA = "C:\faux-rust"
+          New-Item -ItemType Directory C:\rust -Force | Out-Null
+          Copy-Item target/release/pince-rust.exe C:\rust
+          & C:\rust\pince-rust.exe --hidden; Start-Sleep 5; Get-Process pince-rust | Stop-Process -Force
+          python tests_windows/mesure.py "actuelle=C:\pince-actuelle\Pince.exe" "rust=C:\rust\pince-rust.exe"
+      - name: Images des essais
+        if: always()
+        run: |
+          python -c "import base64,io,glob; from PIL import Image; [(b:=io.BytesIO(), (i:=Image.open(f).convert('RGB')).crop((i.width//2-270,0,i.width//2+270,720) if int(f.replace(chr(92),'/').split('/')[-1].split('-')[0])<5 else (0,0,i.width,i.height)).save(b,'JPEG',quality=85), print('IMG',f.replace(chr(92),'/').split('/')[-1],base64.b64encode(b.getvalue()).decode())) for f in sorted(glob.glob('captures/*.png'))]"
+      - name: Publication
+        if: github.ref == 'refs/heads/main'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          Copy-Item target/release/pince-rust.exe Pince-Rust.exe
+          gh release create "rust-v$env:PINCE_VERSION" Pince-Rust.exe --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title "Pince Rust $env:PINCE_VERSION" --notes "$(git log -1 --format=%s)"

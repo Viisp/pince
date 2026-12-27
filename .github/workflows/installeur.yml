@@ -6,7 +6,7 @@ name: Installeur
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "tests/**", ".gitignore"]
+    paths-ignore: ["**.md", "tests/**", ".gitignore", "rust/**", ".github/**"]
   workflow_dispatch:
 
 permissions:

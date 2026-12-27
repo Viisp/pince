@@ -7,6 +7,7 @@ use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::DataExchange::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Registry::*;
 use windows_sys::Win32::System::Threading::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::Input::{RegisterRawInputDevices, RAWINPUTDEVICE, RIDEV_REMOVE};
@@ -19,19 +20,33 @@ const WM_SHOW: u32 = WM_APP + 2;
 
 pub enum Event {
     Clipboard,
-    /// clic sur l'icône, ou deuxième lancement de l'app
+    /// clic sur l'icône
     Open,
+    /// double-clic sur l'icône, menu, ou deuxième lancement de l'app
+    Window,
+    /// capture suspendue ou reprise depuis le menu
+    Paused(bool),
     Quit,
 }
 
 static HANDLER: OnceLock<fn(Event)> = OnceLock::new();
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
+static DOUBLE: AtomicBool = AtomicBool::new(false);
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
 pub static PAUSED: AtomicBool = AtomicBool::new(false);
 
-/// Vrai si l'essai tourne déjà : on lui demande alors d'ouvrir son panneau.
-pub fn already_running() -> bool {
+/// Vrai si l'essai tourne déjà : on lui demande alors d'ouvrir sa fenêtre.
+pub fn already_running(after_update: bool) -> bool {
     unsafe {
+        // juste après une mise à jour, l'ancienne version finit de se fermer
+        for _ in 0..if after_update { 50 } else { 0 } {
+            let old = OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, 0, wide("PinceRust-single-instance").as_ptr());
+            if old.is_null() {
+                break;
+            }
+            CloseHandle(old);
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
         CreateMutexW(std::ptr::null(), 0, wide("PinceRust-single-instance").as_ptr());
         if GetLastError() != ERROR_ALREADY_EXISTS {
             return false;
@@ -85,10 +100,66 @@ unsafe fn tray(hwnd: HWND, action: NOTIFY_ICON_MESSAGE) {
     d.uCallbackMessage = WM_TRAY;
     d.hIcon = LoadImageW(GetModuleHandleW(std::ptr::null()), 1 as _, IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
         GetSystemMetrics(SM_CYSMICON), LR_SHARED) as HICON;
-    for (to, from) in d.szTip.iter_mut().zip(wide("Pince Rust (essai)")) {
+    for (to, from) in d.szTip.iter_mut().zip(wide("Pince")) {
         *to = from;
     }
     Shell_NotifyIconW(action, &d);
+}
+
+/// Petit message près de l'horloge.
+pub fn balloon(title: &str, text: &str) {
+    unsafe {
+        let mut d: NOTIFYICONDATAW = std::mem::zeroed();
+        d.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+        d.hWnd = listener();
+        d.uID = 1;
+        d.uFlags = NIF_INFO;
+        d.dwInfoFlags = NIIF_INFO;
+        d.szInfoTitle.iter_mut().zip(wide(title)).for_each(|(to, from)| *to = from);
+        d.szInfo.iter_mut().zip(wide(text)).for_each(|(to, from)| *to = from);
+        Shell_NotifyIconW(NIM_MODIFY, &d);
+    }
+}
+
+/// Question Oui / Non, devant les autres fenêtres. À appeler hors du thread de l'interface.
+pub fn ask(text: &str) -> bool {
+    let (text, title) = (wide(text), wide("Pince"));
+    let kind = MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND;
+    unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), kind) == IDYES }
+}
+
+const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+const RUN_NAME: &str = "Pince Rust";
+
+fn run_command() -> String {
+    format!("\"{}\" --hidden", std::env::current_exe().unwrap_or_default().display())
+}
+
+pub fn autostart() -> bool {
+    let (key, name) = (wide(RUN_KEY), wide(RUN_NAME));
+    let null = std::ptr::null_mut();
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ, null, null as _, null as _) == 0 }
+}
+
+/// Lancer, ou non, Pince avec Windows, réduite près de l'horloge.
+pub fn set_autostart(on: bool) {
+    let (key, name, cmd) = (wide(RUN_KEY), wide(RUN_NAME), wide(&run_command()));
+    unsafe {
+        if on {
+            RegSetKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), REG_SZ, cmd.as_ptr() as _, cmd.len() as u32 * 2);
+        } else {
+            RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr());
+        }
+    }
+}
+
+/// Barre de titre sombre, couleur unie (Windows 11).
+pub fn style_titlebar(hwnd: HWND) {
+    unsafe {
+        for (attr, value) in [(20u32, 1u32), (35, 0x0014_1414), (34, 0x0014_1414), (36, 0x00EC_ECEC)] {
+            DwmSetWindowAttribute(hwnd, attr, &value as *const u32 as _, 4);
+        }
+    }
 }
 
 fn send(e: Event) {
@@ -109,8 +180,16 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 send(Event::Clipboard);
             }
         }
-        WM_SHOW => send(Event::Open),
-        WM_TRAY if lp as u32 == WM_LBUTTONUP => send(Event::Open),
+        WM_SHOW => send(Event::Window),
+        WM_TRAY if lp as u32 == WM_LBUTTONDBLCLK => {
+            DOUBLE.store(true, Relaxed); // le bouton relâché juste après ne rouvre pas le panneau
+            send(Event::Window);
+        }
+        WM_TRAY if lp as u32 == WM_LBUTTONUP => {
+            if !DOUBLE.swap(false, Relaxed) {
+                send(Event::Open);
+            }
+        }
         WM_TRAY if lp as u32 == WM_RBUTTONUP => menu(hwnd),
         m if m == TASKBAR_CREATED.load(Relaxed) && m != 0 => tray(hwnd, NIM_ADD),
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
@@ -121,7 +200,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 unsafe fn menu(hwnd: HWND) {
     let m = CreatePopupMenu();
     let check = if PAUSED.load(Relaxed) { MF_CHECKED } else { 0 };
-    AppendMenuW(m, MF_STRING, 1, wide("Ouvrir").as_ptr());
+    AppendMenuW(m, MF_STRING, 1, wide("Ouvrir Pince").as_ptr());
     AppendMenuW(m, MF_STRING | check, 2, wide("Suspendre la capture").as_ptr());
     AppendMenuW(m, MF_SEPARATOR, 0, std::ptr::null());
     AppendMenuW(m, MF_STRING, 3, wide("Quitter").as_ptr());
@@ -130,9 +209,10 @@ unsafe fn menu(hwnd: HWND) {
     let picked = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, 0, hwnd, std::ptr::null());
     DestroyMenu(m);
     match picked {
-        1 => send(Event::Open),
+        1 => send(Event::Window),
         2 => {
-            PAUSED.fetch_xor(true, Relaxed);
+            let on = !PAUSED.fetch_xor(true, Relaxed);
+            send(Event::Paused(on));
         }
         3 => send(Event::Quit),
         _ => {}
