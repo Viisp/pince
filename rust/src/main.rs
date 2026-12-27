@@ -100,6 +100,19 @@ pub fn hwnd_of(window: &slint::Window) -> HWND {
     }
 }
 
+/// Exécute `f` dès que la fenêtre existe vraiment : à sa première ouverture, elle n'est créée qu'un peu après `show()`.
+pub fn when_ready<T: 'static>(it: &Rc<T>, window: fn(&T) -> &slint::Window, f: fn(&Rc<T>)) {
+    if !hwnd_of(window(it)).is_null() {
+        return f(it);
+    }
+    let weak = Rc::downgrade(it);
+    slint::Timer::single_shot(std::time::Duration::from_millis(2), move || {
+        if let Some(it) = weak.upgrade() {
+            when_ready(&it, window, f);
+        }
+    });
+}
+
 /// Une copie vient d'être faite quelque part (appelé hors du thread de l'interface).
 fn capture() {
     let Some(shared) = SHARED.get() else { return };

@@ -14,6 +14,7 @@ pub struct Panel {
     previous: Cell<isize>, // fenêtre où l'utilisateur était : c'est là qu'on colle
     pub visible: Cell<bool>,
     was_active: Cell<bool>,
+    from_tray: Cell<bool>,
     styled: Cell<bool>,
     watch: Timer,
     closing: Timer,
@@ -30,6 +31,7 @@ impl Panel {
             previous: Cell::new(0),
             visible: Cell::new(false),
             was_active: Cell::new(false),
+            from_tray: Cell::new(false),
             styled: Cell::new(false),
             watch: Timer::default(),
             closing: Timer::default(),
@@ -93,13 +95,25 @@ impl Panel {
         self.ui.invoke_reset();
         self.reload(None);
 
-        let area = system::work_area();
-        if self.hwnd().is_null() {
-            self.ui.show().ok(); // toute première ouverture : la fenêtre n'existe pas encore
+        self.from_tray.set(from_tray);
+        self.visible.set(true);
+        self.was_active.set(false);
+        if !self.hwnd().is_null() {
+            self.place(); // avant de l'afficher, pour ne pas le voir bouger
         }
+        self.ui.show().ok();
+        crate::when_ready(self, |p| p.ui.window(), |p| {
+            if p.visible.get() {
+                p.front();
+            }
+        });
+    }
+
+    fn place(&self) {
+        let area = system::work_area();
         let size = self.ui.window().size();
         let (w, h) = (size.width as i32, size.height as i32);
-        let (x, y) = if from_tray {
+        let (x, y) = if self.from_tray.get() {
             let c = system::cursor();
             (c.x - w / 2, c.y - h - 12)
         } else {
@@ -108,14 +122,15 @@ impl Panel {
         let x = x.min(area.right - w - 8).max(area.left + 8);
         let y = y.min(area.bottom - h - 8).max(area.top + 8);
         self.ui.window().set_position(slint::PhysicalPosition::new(x, y));
+    }
+
+    fn front(self: &Rc<Self>) {
         let hwnd = self.hwnd();
         if !self.styled.replace(true) {
+            self.place();
             system::style_popup(hwnd);
         }
-        self.ui.show().ok();
         system::bring_to_front(hwnd);
-        self.visible.set(true);
-        self.was_active.set(false);
 
         // clic ailleurs : le panneau se ferme tout seul
         let app = Rc::downgrade(self);

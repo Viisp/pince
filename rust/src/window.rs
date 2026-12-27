@@ -1,4 +1,4 @@
-//! La grande fenêtre. Elle n'existe que lorsqu'elle est ouverte : fermée, elle rend toute sa mémoire.
+//! La grande fenêtre. Elle est créée à l'ouverture et détruite à la fermeture.
 use crate::rows::{meta_of, picture, title_of, Items};
 use crate::store::{normalize, Content};
 use crate::{clipboard, hotkey, hwnd_of, on_ui, system, Found, MainWindow, Shared, LIMIT};
@@ -108,8 +108,24 @@ impl Window {
         me.refresh();
         me.ui.show()?;
         me.ui.invoke_focus_search();
-        me.front();
+        crate::when_ready(&me, |w| w.ui.window(), |w| {
+            w.place();
+            w.front();
+        });
         Ok(me)
+    }
+
+    /// Au centre de l'écran, sans dépasser s'il est petit.
+    fn place(&self) {
+        let window = self.ui.window();
+        let area = system::work_area();
+        let (aw, ah) = ((area.right - area.left) as f32, (area.bottom - area.top) as f32);
+        let scale = window.scale_factor();
+        let title = 34.0 * scale;
+        let (w, h) = ((1040.0 * scale).min(aw - 16.0), (700.0 * scale).min(ah - title - 8.0));
+        window.set_size(slint::PhysicalSize::new(w as u32, h as u32));
+        let (x, y) = (area.left + ((aw - w) / 2.0) as i32, area.top + ((ah - h - title) / 2.0) as i32);
+        window.set_position(slint::PhysicalPosition::new(x, y));
     }
 
     pub fn front(&self) {
