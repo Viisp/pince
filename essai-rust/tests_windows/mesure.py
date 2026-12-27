@@ -49,6 +49,9 @@ def main():
     runs = 3
     for arg in sys.argv[1:]:
         name, exe = arg.split("=", 1)
+        if exe.isdigit():       # nom=numéro : app déjà ouverte, on lit seulement sa mémoire
+            print(name, "memoire [gestionnaire, réservée, totale] Mo", o.memory(int(exe)), flush=True)
+            continue
         rs = [one(exe, 10) for _ in range(runs)]
         opens = [x for r in rs for x in r["ouverture_ms"] if x is not None]
         folder = Path(exe).parent

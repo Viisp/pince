@@ -163,12 +163,12 @@ pub fn foreground() -> HWND {
     unsafe { GetForegroundWindow() }
 }
 
-/// Coins, bord et absence de bouton dans la barre des tâches.
+/// Coins, bord, pas d'animation d'ouverture et absence de bouton dans la barre des tâches.
 pub fn style_popup(hwnd: HWND) {
     unsafe {
         let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex | WS_EX_TOOLWINDOW as isize) & !(WS_EX_APPWINDOW as isize));
-        for (attr, value) in [(33u32, 3u32), (34, 0x0038_3838)] {
+        for (attr, value) in [(33u32, 3u32), (34, 0x0038_3838), (3, 1)] {
             DwmSetWindowAttribute(hwnd, attr, &value as *const u32 as _, 4);
         }
     }

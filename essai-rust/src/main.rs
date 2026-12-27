@@ -145,6 +145,7 @@ struct App {
     previous: Cell<isize>, // fenêtre où l'utilisateur était : c'est là qu'on colle
     visible: Cell<bool>,
     was_active: Cell<bool>,
+    styled: Cell<bool>,
     watch: Timer,
     closing: Timer,
 }
@@ -180,7 +181,9 @@ impl App {
         self.reload(None);
 
         let area = system::work_area();
-        self.ui.show().ok();
+        if self.hwnd().is_null() {
+            self.ui.show().ok(); // toute première ouverture : la fenêtre n'existe pas encore
+        }
         let size = self.ui.window().size();
         let (w, h) = (size.width as i32, size.height as i32);
         let (x, y) = if from_tray {
@@ -193,7 +196,10 @@ impl App {
         let y = y.min(area.bottom - h - 8).max(area.top + 8);
         self.ui.window().set_position(slint::PhysicalPosition::new(x, y));
         let hwnd = self.hwnd();
-        system::style_popup(hwnd);
+        if !self.styled.replace(true) {
+            system::style_popup(hwnd);
+        }
+        self.ui.show().ok();
         system::bring_to_front(hwnd);
         self.visible.set(true);
         self.was_active.set(false);
@@ -215,9 +221,13 @@ impl App {
         self.closing.stop();
         self.visible.set(false);
         self.ui.hide().ok();
-        // fermé, le panneau ne garde ni la liste ni les miniatures en mémoire
+        // fermé, le panneau ne garde pas la liste en mémoire, et peu de miniatures
         self.items.items.borrow_mut().clear();
-        self.items.thumbs.borrow_mut().clear();
+        let mut thumbs = self.items.thumbs.borrow_mut();
+        if thumbs.len() > 60 {
+            thumbs.clear();
+        }
+        drop(thumbs);
         self.items.notify.reset();
     }
 
@@ -337,6 +347,7 @@ fn main() -> Result<(), slint::PlatformError> {
         previous: Cell::new(0),
         visible: Cell::new(false),
         was_active: Cell::new(false),
+        styled: Cell::new(false),
         watch: Timer::default(),
         closing: Timer::default(),
     });
