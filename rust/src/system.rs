@@ -278,15 +278,27 @@ pub fn in_game() -> bool {
     }
 }
 
-/// Coins, bord, pas d'animation d'ouverture et absence de bouton dans la barre des tâches.
+/// Coins, bord, pas d'animation d'ouverture et aucun bouton dans la barre des tâches.
 pub fn style_popup(hwnd: HWND) {
     unsafe {
-        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex | WS_EX_TOOLWINDOW as isize) & !(WS_EX_APPWINDOW as isize));
         for (attr, value) in [(33u32, 3u32), (34, 0x0038_3838), (3, 1)] {
             DwmSetWindowAttribute(hwnd, attr, &value as *const u32 as _, 4);
         }
+        // Changé pendant que la fenêtre est visible, ce style laisse un bouton fantôme dans la barre : on la cache d'abord.
+        ShowWindow(hwnd, SW_HIDE);
+        SetWindowSubclass(hwnd, Some(keep_off_taskbar), 1, 0);
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, GetWindowLongPtrW(hwnd, GWL_EXSTYLE));
+        ShowWindow(hwnd, SW_SHOWNA);
     }
+}
+
+/// La bibliothèque de fenêtres remet « bouton dans la barre des tâches » à chaque ouverture : on le retire au passage.
+unsafe extern "system" fn keep_off_taskbar(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    if msg == WM_STYLECHANGING && wp as i32 == GWL_EXSTYLE {
+        let style = &mut *(lp as *mut STYLESTRUCT);
+        style.styleNew = (style.styleNew & !WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW;
+    }
+    DefSubclassProc(hwnd, msg, wp, lp)
 }
 
 /// La bibliothèque de fenêtres (winit) s'abonne aux entrées brutes du clavier. Windows n'appelle alors plus notre

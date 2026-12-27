@@ -30,8 +30,17 @@ jobs:
       - run: cargo test
       - name: Essai de bout en bout
         run: |
-          pip install -q pillow
+          pip install -q pillow uiautomation
+          python tests_windows/barre.py target/release/pince-rust.exe
+          if ($LASTEXITCODE) { exit 1 }
           python tests_windows/essai.py target/release/pince-rust.exe captures
+      - name: Barre des taches, version 2.0.4 (temoin)
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release download rust-v2.0.4 --repo $env:GITHUB_REPOSITORY --dir avant
+          python tests_windows/barre.py avant/Pince-Rust.exe
       - name: Comparaison avec la Pince publiée
         if: github.event_name == 'workflow_dispatch'
         env: { GH_TOKEN: "${{ github.token }}" }
